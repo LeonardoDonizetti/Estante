@@ -29,7 +29,7 @@ const idb=(()=>{let p;
   all:()=>tx('books','readonly',s=>s.getAll()),put:b=>tx('books','readwrite',s=>s.put(b)),del:k=>tx('books','readwrite',s=>s.delete(k))}})();
 
 const S={books:new Map(),filter:'todos',q:'',sort:'recent'};
-const P=Object.assign({mode:'page',theme:'claro',tap:true,awake:true,rate:1,sort:'recent'},(()=>{try{return JSON.parse(localStorage.getItem('estante.prefs')||'{}')}catch{return{}}})());
+const P=Object.assign({mode:'page',theme:'claro',tap:true,awake:true,rate:1,sort:'recent',engine:'piper',voiceURI:''},(()=>{try{return JSON.parse(localStorage.getItem('estante.prefs')||'{}')}catch{return{}}})());
 try{if(localStorage.getItem('estante.night')==='1'&&!localStorage.getItem('estante.prefs'))P.theme='noite'}catch{}
 const savePrefs=()=>{try{localStorage.setItem('estante.prefs',JSON.stringify(P))}catch{}};
 S.sort=P.sort;
@@ -183,7 +183,7 @@ function go(n,{first=false,fromTTS=false}={}){
  if(P.mode==='scroll'){const el=list.children[n-1];if(el){R.lockScroll=true;stage.scrollTop=el.offsetTop-12;requestAnimationFrame(()=>{R.lockScroll=false})}}
  else{draw();stage.scrollTo(0,0)}
  if(n!==prev&&!first)onPageChanged(n,prev);
- if(T.on&&!fromTTS&&!first){T.tok++;speechSynthesis.cancel();readPage()}
+ if(T.on&&!fromTTS&&!first)restartTTS()
 }
 function fitScale(v1){return Math.min((stage.clientWidth-16)/v1.width,innerWidth>900?(stage.clientHeight-24)/v1.height*1.4:9)}
 async function draw(){
@@ -288,24 +288,82 @@ $('sform').onsubmit=async e=>{
 $('sres').onclick=e=>{const li=e.target.closest('[data-go]');if(li){go(+li.dataset.go);if(innerWidth<700)$('panel').classList.add('hide')}};
 
 /* ---------- ler em voz alta ---------- */
-const T={on:false,tok:0};
-function voice(){const vs=speechSynthesis.getVoices();return vs.find(v=>/pt-BR/i.test(v.lang))||vs.find(v=>/^pt/i.test(v.lang))||null}
+// Dois motores: "Neural" (Piper, roda no aparelho, voz mais natural) e "Do aparelho" (vozes do sistema).
+const PIPER_VOICE='pt_BR-faber-medium';
+const T={on:false,tok:0,audio:null,stopFn:null};
+const PV={mod:null,ses:null,ready:false,busy:false};
+const libURL=p=>new URL('lib/piper/'+p,location.href).href;
+async function piperMod(){return PV.mod||(PV.mod=await import('./lib/piper/piper-tts-web.js'))}
+async function piperCheck(){try{const m=await piperMod();PV.ready=(await m.stored()).includes(PIPER_VOICE)}catch{PV.ready=false}updVoiceUI()}
+async function piperSession(onProg){
+ if(PV.ses)return PV.ses;const m=await piperMod();
+ try{PV.ses=await m.TtsSession.create({voiceId:PIPER_VOICE,progress:onProg,wasmPaths:{onnxWasm:libURL(''),piperData:libURL('piper_phonemize.data'),piperWasm:libURL('piper_phonemize.wasm')}})}
+ catch(e){m.TtsSession._instance=null;PV.ses=null;throw e}
+ PV.ready=true;return PV.ses;
+}
+async function piperDownload(){
+ if(PV.busy)return;PV.busy=true;updVoiceUI();
+ const bar=$('pBar');bar.classList.remove('hide');
+ try{await piperSession(p=>{if(p&&p.total){bar.firstElementChild.style.width=Math.round(p.loaded/p.total*100)+'%';$('pStat').textContent=`Baixando voz… ${Math.round(p.loaded/1048576)} de ${Math.round(p.total/1048576)} MB`}});
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  toast('Voz neural pronta');
+ }catch(e){console.error(e);PV.ses=null;toast('Não consegui baixar a voz. Confira a internet e tente de novo.',4000)}
+ PV.busy=false;bar.classList.add('hide');updVoiceUI();
+}
+function sysVoices(){const vs=speechSynthesis.getVoices();const pt=vs.filter(v=>/^pt/i.test(v.lang));return pt.length?pt:vs}
+const nat=v=>/natural|neural|online|premium|enhanced|google/i.test(v.name);
+function sysVoice(){const vs=sysVoices();return vs.find(v=>v.voiceURI===P.voiceURI)||vs.filter(v=>/pt-BR|pt_BR/i.test(v.lang)).sort((a,b)=>nat(b)-nat(a))[0]||vs[0]||null}
+function updVoiceUI(){
+ if(!$('segEngine'))return;seg('segEngine',P.engine);
+ $('vPiper').classList.toggle('hide',P.engine!=='piper');$('vSys').classList.toggle('hide',P.engine!=='system');
+ if(!PV.busy)$('pStat').textContent=PV.ready?'Voz neural “Faber” (pt-BR) instalada. Funciona offline.':'Voz neural em português, gerada no próprio aparelho. Precisa baixar uma vez (60 MB, de preferência no Wi-Fi).';
+ $('pDl').classList.toggle('hide',PV.ready);$('pDl').disabled=PV.busy;
+ if('speechSynthesis' in window){const vs=sysVoices(),cur=sysVoice();
+  $('vSel').innerHTML=vs.length?vs.map(v=>`<option value="${esc(v.voiceURI)}"${cur&&v.voiceURI===cur.voiceURI?' selected':''}>${esc(v.name)} (${esc(v.lang)})${nat(v)?' ★':''}</option>`).join(''):'<option>Nenhuma voz encontrada</option>'}
+}
+if('speechSynthesis' in window)speechSynthesis.addEventListener?.('voiceschanged',updVoiceUI);
+// fala um trecho; resolve quando termina ou quando a leitura é parada
+function saySys(text,tok){return new Promise(res=>{
+ const u=new SpeechSynthesisUtterance(text);u.lang='pt-BR';const v=sysVoice();if(v)u.voice=v;u.rate=+P.rate||1;
+ const done=()=>{T.stopFn=null;res()};u.onend=done;u.onerror=done;T.stopFn=()=>{speechSynthesis.cancel();done()};
+ if(tok===T.tok)speechSynthesis.speak(u);else done()})}
+function playBlob(blob,tok){return new Promise(res=>{
+ const url=URL.createObjectURL(blob),a=new Audio(url);a.playbackRate=+P.rate||1;a.preservesPitch=true;T.audio=a;
+ const done=()=>{a.pause();URL.revokeObjectURL(url);if(T.audio===a)T.audio=null;T.stopFn=null;res()};
+ a.onended=done;a.onerror=done;T.stopFn=done;
+ if(tok!==T.tok)return done();a.play().catch(done)})}
+function chunksOf(txt){const out=[];let cur='';for(const s of (txt.match(/[^.!?;:]+[.!?;:]*\s*/g)||[txt])){if((cur+s).length>240&&cur){out.push(cur);cur=''}cur+=s}if(cur.trim())out.push(cur);return out}
 async function readPage(){
  const tok=T.tok;if(!T.on||!R.doc)return;
  const txt=await pageText(R.page);if(tok!==T.tok||!T.on)return;
- const chunks=[];let cur='';for(const s of (txt.match(/[^.!?;:]+[.!?;:]*\s*/g)||[txt])){if((cur+s).length>220&&cur){chunks.push(cur);cur=''}cur+=s}if(cur.trim())chunks.push(cur);
- let i=0;const v=voice();
- const next=()=>{if(tok!==T.tok||!T.on)return;
-  if(i>=chunks.length){if(R.page<N()){go(R.page+1,{fromTTS:true});readPage()}else{stopTTS();toast('Fim do livro')}return}
-  const u=new SpeechSynthesisUtterance(chunks[i++]);u.lang='pt-BR';if(v)u.voice=v;u.rate=+P.rate||1;u.onend=next;u.onerror=ev=>{if(ev.error!=='interrupted'&&ev.error!=='canceled')next()};
-  speechSynthesis.speak(u)};
- next();
+ const parts=chunksOf(txt);let neural=P.engine==='piper';
+ if(neural){try{await piperSession()}catch{neural=false;if(tok===T.tok)toast('Voz neural indisponível agora — usando a voz do aparelho',3500)}}
+ if(!neural&&!('speechSynthesis' in window)){stopTTS();toast('Este navegador não tem leitura em voz alta');return}
+ let pre=null;
+ for(let i=0;i<parts.length;i++){
+  if(tok!==T.tok||!T.on)return;
+  if(neural){const cur=pre||PV.ses.predict(parts[i]);pre=i+1<parts.length?PV.ses.predict(parts[i+1]):null;
+   let blob;try{blob=await cur}catch(e){console.error(e);continue}if(tok!==T.tok)return;await playBlob(blob,tok)}
+  else await saySys(parts[i],tok);
+ }
+ if(tok!==T.tok||!T.on)return;
+ if(R.page<N()){go(R.page+1,{fromTTS:true});readPage()}else{stopTTS();toast('Fim do livro')}
 }
-function stopTTS(){if(!T.on)return;T.on=false;T.tok++;try{speechSynthesis.cancel()}catch{}$('tts').classList.remove('on');$('tts').setAttribute('aria-label','Ler em voz alta')}
+function restartTTS(){T.tok++;T.stopFn&&T.stopFn();try{speechSynthesis.cancel()}catch{}readPage()}
+function stopTTS(){if(!T.on)return;T.on=false;T.tok++;T.stopFn&&T.stopFn();try{speechSynthesis.cancel()}catch{}$('tts').classList.remove('on');$('tts').setAttribute('aria-label','Ler em voz alta')}
 $('tts').onclick=()=>{
- if(!('speechSynthesis' in window)){toast('Este navegador não tem leitura em voz alta');return}
  if(T.on){stopTTS();return}
- T.on=true;T.tok++;$('tts').classList.add('on');$('tts').setAttribute('aria-label','Parar leitura');speechSynthesis.cancel();readPage();toast('Lendo em voz alta. Toque de novo para parar.');
+ if(P.engine==='piper'&&!PV.ready){openPanel('opts');toast('Baixe a voz neural uma vez, ou escolha “Do aparelho”.',4000);return}
+ T.on=true;T.tok++;$('tts').classList.add('on');$('tts').setAttribute('aria-label','Parar leitura');readPage();toast('Lendo em voz alta. Toque de novo para parar.');
+};
+$('segEngine').onclick=e=>{const v=e.target.dataset.v;if(!v)return;P.engine=v;savePrefs();updVoiceUI();if(T.on)restartTTS()};
+$('vSel').onchange=e=>{P.voiceURI=e.target.value;savePrefs();if(T.on&&P.engine==='system')restartTTS()};
+$('pDl').onclick=piperDownload;
+$('vTest').onclick=async()=>{
+ const s='Olá! Esta é a voz que vai ler os seus livros. Dá para ajustar a velocidade logo acima.';
+ stopTTS();const tok=++T.tok;
+ if(P.engine==='piper'){if(!PV.ready){toast('Baixe a voz neural primeiro');return}try{$('vTest').textContent='Gerando…';const b=await (await piperSession()).predict(s);$('vTest').textContent='Ouvir amostra';await playBlob(b,tok)}catch{$('vTest').textContent='Ouvir amostra';toast('Não consegui gerar a amostra')}}
+ else if('speechSynthesis' in window)saySys(s,tok);
 };
 
 /* ---------- marcadores ---------- */
@@ -348,7 +406,7 @@ function renderPanel(){
  }
  if(tab==='opts'){
   seg('segMode',P.mode);seg('segTheme',P.theme);seg('segStatus',b.status||'quero');
-  $('optTap').checked=P.tap;$('optAwake').checked=P.awake;$('rate').value=String(P.rate);
+  $('optTap').checked=P.tap;$('optAwake').checked=P.awake;$('rate').value=String(P.rate);updVoiceUI();
   if(document.activeElement!==$('ren'))$('ren').value=b.title;
   $('where').textContent=`Arquivo: ${b.file||b.title}${b.size?' · '+(b.size/1048576).toFixed(1).replace('.',',')+' MB':''} · tempo lido: ${fmtDur(b.readMs||0)}.`;
  }
@@ -378,7 +436,7 @@ $('segTheme').onclick=e=>{const v=e.target.dataset.v;if(!v)return;P.theme=v;save
 $('segStatus').onclick=e=>{const v=e.target.dataset.v;if(!v||!R.book)return;R.book.status=v;persist(R.book);renderPanel()};
 $('optTap').onchange=e=>{P.tap=e.target.checked;savePrefs()};
 $('optAwake').onchange=e=>{P.awake=e.target.checked;savePrefs();wake(P.awake)};
-$('rate').onchange=e=>{P.rate=+e.target.value;savePrefs();if(T.on){T.tok++;speechSynthesis.cancel();readPage()}};
+$('rate').onchange=e=>{P.rate=+e.target.value;savePrefs();if(T.audio)T.audio.playbackRate=P.rate;else if(T.on)restartTTS()};
 $('ren').onchange=e=>{const v=e.target.value.trim();if(!v||!R.book)return;R.book.title=v;$('rtitle').textContent=v;persist(R.book)};
 $('del').onclick=async()=>{
  const b=R.book;if(!b||!await ask('Remover este livro?',`“${b.title}” sai da estante, com suas notas e marcadores.`,{yes:'Remover',danger:true}))return;
@@ -437,5 +495,6 @@ if('serviceWorker' in navigator&&location.protocol!=='file:')addEventListener('l
 /* ---------- início ---------- */
 idb.all().then(list=>{for(const b of list)S.books.set(b.id,b);renderLib()}).catch(()=>{renderLib();toast('Este navegador não deixa salvar livros (modo anônimo?)',5000)});
 if(!window.pdfjsLib)toast('Não consegui carregar o leitor de PDF.',5000);
+piperCheck();
 if(location.hash)history.replaceState(null,'',location.pathname+location.search);
 }
