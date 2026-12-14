@@ -319,15 +319,19 @@ $('sres').onclick=e=>{const li=e.target.closest('[data-go]');if(li){go(+li.datas
 // Dois motores: "Neural" (Piper, roda no aparelho, voz mais natural) e "Do aparelho" (vozes do sistema).
 const PIPER_VOICE='pt_BR-faber-medium';
 const T={on:false,tok:0,audio:null,stopFn:null};
-const PV={mod:null,ses:null,ready:false,busy:false};
+const PV={w:null,ready:false,busy:false,inited:false,seq:0,pend:new Map()};
 const libURL=p=>new URL('lib/piper/'+p,location.href).href;
-async function piperMod(){return PV.mod||(PV.mod=await import('./lib/piper/piper-tts-web.js'))}
-async function piperCheck(){try{const m=await piperMod();PV.ready=(await m.stored()).includes(PIPER_VOICE)}catch{PV.ready=false}updVoiceUI()}
+// conversa com o worker da voz neural
+function pw(type,data={},onProg){
+ if(!PV.w){PV.w=new Worker('lib/piper/worker.js',{type:'module'});
+  PV.w.onmessage=e=>{const m=e.data,h=PV.pend.get(m.id);if(!h)return;if(m.progress){h.onProg&&h.onProg(m.progress);return}PV.pend.delete(m.id);m.error?h.rej(new Error(m.error)):h.res(m)};
+  PV.w.onerror=e=>{for(const h of PV.pend.values())h.rej(new Error('worker'));PV.pend.clear();PV.w=null;PV.inited=false}}
+ const id=++PV.seq;return new Promise((res,rej)=>{PV.pend.set(id,{res,rej,onProg});PV.w.postMessage({id,type,...data})});
+}
+async function piperCheck(){try{PV.ready=(await pw('stored')).list.includes(PIPER_VOICE)}catch{PV.ready=false}updVoiceUI()}
 async function piperSession(onProg){
- if(PV.ses)return PV.ses;const m=await piperMod();
- try{PV.ses=await m.TtsSession.create({voiceId:PIPER_VOICE,progress:onProg,wasmPaths:{onnxWasm:libURL(''),piperData:libURL('piper_phonemize.data'),piperWasm:libURL('piper_phonemize.wasm')}})}
- catch(e){m.TtsSession._instance=null;PV.ses=null;throw e}
- PV.ready=true;return PV.ses;
+ if(!PV.inited){await pw('init',{voiceId:PIPER_VOICE,wasmPaths:{onnxWasm:libURL(''),piperData:libURL('piper_phonemize.data'),piperWasm:libURL('piper_phonemize.wasm')}},onProg);PV.inited=true;PV.ready=true}
+ return{predict:text=>pw('predict',{text}).then(m=>m.blob)};
 }
 async function piperDownload(){
  if(PV.busy)return;PV.busy=true;updVoiceUI();
@@ -335,7 +339,7 @@ async function piperDownload(){
  try{await piperSession(p=>{if(p&&p.total){bar.firstElementChild.style.width=Math.round(p.loaded/p.total*100)+'%';$('pStat').textContent=`Baixando voz… ${Math.round(p.loaded/1048576)} de ${Math.round(p.total/1048576)} MB`}});
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   toast('Voz neural pronta');
- }catch(e){console.error(e);PV.ses=null;toast('Não consegui baixar a voz. Confira a internet e tente de novo.',4000)}
+ }catch(e){console.error(e);toast('Não consegui baixar a voz. Confira a internet e tente de novo.',4000)}
  PV.busy=false;bar.classList.add('hide');updVoiceUI();
 }
 function sysVoices(){const vs=speechSynthesis.getVoices();const pt=vs.filter(v=>/^pt/i.test(v.lang));return pt.length?pt:vs}
@@ -360,17 +364,17 @@ function playBlob(blob,tok){return new Promise(res=>{
  const done=()=>{a.pause();URL.revokeObjectURL(url);if(T.audio===a)T.audio=null;T.stopFn=null;res()};
  a.onended=done;a.onerror=done;T.stopFn=done;
  if(tok!==T.tok)return done();a.play().catch(done)})}
-function chunksOf(txt){const out=[];let cur='';for(const s of (txt.match(/[^.!?;:]+[.!?;:]*\s*/g)||[txt])){if((cur+s).length>240&&cur){out.push(cur);cur=''}cur+=s}if(cur.trim())out.push(cur);return out}
+function chunksOf(txt){const out=[];let cur='';for(const s of (txt.match(/[^.!?;:]+[.!?;:]*\s*/g)||[txt])){if((cur+s).length>180&&cur){out.push(cur);cur=''}cur+=s}if(cur.trim())out.push(cur);return out}
 async function readPage(){
  const tok=T.tok;if(!T.on||!R.doc)return;
  const txt=await pageText(R.page);if(tok!==T.tok||!T.on)return;
  const parts=chunksOf(txt);let neural=P.engine==='piper';
- if(neural){try{await piperSession()}catch{neural=false;if(tok===T.tok)toast('Voz neural indisponível agora — usando a voz do aparelho',3500)}}
+ let ses=null;if(neural){try{ses=await piperSession()}catch{neural=false;if(tok===T.tok)toast('Voz neural indisponível agora — usando a voz do aparelho',3500)}}
  if(!neural&&!('speechSynthesis' in window)){stopTTS();toast('Este navegador não tem leitura em voz alta');return}
  let pre=null;
  for(let i=0;i<parts.length;i++){
   if(tok!==T.tok||!T.on)return;
-  if(neural){const cur=pre||PV.ses.predict(parts[i]);pre=i+1<parts.length?PV.ses.predict(parts[i+1]):null;
+  if(neural){const cur=pre||ses.predict(parts[i]);pre=i+1<parts.length?ses.predict(parts[i+1]):null;
    let blob;try{blob=await cur}catch(e){console.error(e);continue}if(tok!==T.tok)return;await playBlob(blob,tok)}
   else await saySys(parts[i],tok);
  }
