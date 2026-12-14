@@ -1,22 +1,19 @@
-ESTANTE — leitor de PDF (app web instalável / PWA)
+# Estante — leitor de PDF
 
-Como colocar no ar (grátis, uma vez só):
-  Opção A — Netlify Drop
-    1. Abra app.netlify.com/drop no computador.
-    2. Arraste a PASTA "estante" inteira para a página.
-    3. Pronto: você recebe um link https://....netlify.app
+App web instalável (PWA) para ler e-books em PDF no celular, offline.
 
-  Opção B — GitHub Pages
-    1. Crie um repositório público e envie o conteúdo desta pasta.
-    2. Settings > Pages > Branch: main / root > Save.
-    3. O link fica https://SEU-USUARIO.github.io/NOME-DO-REPO/
+**Abrir:** https://leonardodonizetti.github.io/Estante/ → no Chrome, "Instalar app".
 
-Como instalar:
-  Android (Chrome): abra o link > botão "Instalar app" na tela,
-                    ou menu ⋮ > "Instalar app".
-  iPhone (Safari):  compartilhar > "Adicionar à Tela de Início".
-  PC (Chrome/Edge): ícone de instalar na barra de endereço.
+## Recursos
+- Estante com capas, progresso, busca, filtros (Lendo / Quero ler / Lidos) e ordenação
+- Continua de onde parou; "Continuar lendo" no topo
+- Modo página (deslizar ou tocar nas bordas) ou rolagem contínua
+- Temas claro, sépia e noite; zoom; tela cheia (toque no meio); tela sempre ligada
+- Sumário do PDF, busca no texto do livro, ir para página
+- Marcadores e anotações por página; Caderno com todas as notas; copiar notas
+- Ler em voz alta (voz do sistema, pt-BR), com velocidade ajustável
+- Tempo estimado para terminar o capítulo e o livro (pela sua velocidade)
+- Estatísticas: minutos por dia, meta diária, dias seguidos, livros lidos
+- Backup das notas/marcadores/progresso (exportar e importar)
 
-Os PDFs, notas, marcadores e progresso ficam salvos no próprio aparelho
-(funciona offline). Para levar suas notas para outro aparelho, use
-Livro > "Exportar backup" e depois "Importar backup" no outro.
+Tudo fica salvo no próprio aparelho (IndexedDB). PDF.js 3.11.174 incluído em `lib/`.

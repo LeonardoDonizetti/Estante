@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Minha estante</title>
-<meta name="description" content="Leitor de PDFs com marcador, progresso e anotações.">
+<title>Estante</title>
+<meta name="description" content="Leitor de PDFs com marcador, progresso, sumário, busca, anotações e estatísticas de leitura.">
 <meta name="theme-color" content="#4a1424">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -13,17 +13,19 @@
 <meta name="apple-mobile-web-app-title" content="Estante">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fbfaf8,#141113);--ink:light-dark(#1b1416,#f1ebec);--mut:light-dark(#6d6265,#a89ea1);--card:light-dark(#fff,#1e191b);--line:light-dark(#e7e1e2,#2f282b);--wine:#4a1424;--wine2:light-dark(#6b1f34,#3a0f1c);--gold:#f5b11c}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf8,#141113);--ink:light-dark(#1b1416,#f1ebec);--mut:light-dark(#6d6265,#a89ea1);--card:light-dark(#fff,#1e191b);--line:light-dark(#e7e1e2,#2f282b);--wine:#4a1424;--wine2:light-dark(#6b1f34,#3a0f1c);--acc:light-dark(#6b1f34,#f5b11c);--gold:#f5b11c}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Charter,"Bitstream Charter","Noto Serif",Georgia,serif;line-height:1.05;margin:0}
-button,input,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-family:Charter,"Bitstream Charter","Noto Serif",Georgia,serif;line-height:1.1;margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:10px}
-button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .btn{background:var(--gold);color:#241006;font-weight:600;padding:0 18px}
 .ghost{border:1px solid var(--line);padding:0 14px;background:var(--card)}
 .hide{display:none!important}
+.ic{width:44px;display:grid;place-items:center;flex:none;padding:0}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+input.f,select.f{border:1px solid var(--line);border-radius:10px;background:var(--card);height:44px;padding:0 12px;font-size:16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -35,9 +37,10 @@ header{background:var(--wine);color:#fbeff1;padding:28px 16px 34px;padding-top:c
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 header h1{font-size:clamp(34px,7vw,50px);font-weight:800}
 header p{margin:6px 0 0;color:#e7c9cf;font-size:15px}
-#sync{font-size:13px;color:#e7c9cf;margin-top:14px;display:flex;align-items:center;gap:8px}
-#sync i{width:8px;height:8px;border-radius:50%;background:#c9a1a9;display:inline-block}
-#sync.on i{background:var(--gold)}
+.tb{display:flex;gap:8px;flex-wrap:wrap}
+.tb .ghost{background:transparent;color:#fff;border-color:#ffffff55}
+#sync{font-size:13px;color:#e7c9cf;margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#sync i{width:8px;height:8px;border-radius:50%;background:var(--gold);display:inline-block}
 .hero{margin-top:22px;display:grid;grid-template-columns:110px minmax(0,1fr);gap:18px;align-items:center;background:var(--wine2);border-radius:18px;padding:16px;cursor:pointer;text-align:left;width:100%;color:inherit}
 .hero img,.hero .ph{width:110px;aspect-ratio:3/4.2;object-fit:cover;border-radius:6px;box-shadow:0 10px 24px #0007;background:#fff}
 .hero small{color:var(--gold);font-weight:600;font-size:13px}
@@ -48,114 +51,199 @@ header p{margin:6px 0 0;color:#e7c9cf;font-size:15px}
 <header>
  <div class="wrap">
   <div class="top">
-   <div><h1>Minha estante</h1><p>Seus PDFs com marcador, progresso e anotações.</p></div>
-   <button class="btn" id="addBtn">+ Adicionar PDF</button>
+   <div><h1>Estante</h1><p>Seus PDFs com marcador, progresso e anotações.</p></div>
+   <div class="tb"><button class="ghost" id="nbBtn">Caderno</button><button class="btn" id="addBtn">+ Adicionar PDF</button></div>
   </div>
-  <div id="sync" class="on"><i></i><span>Salvo neste aparelho · funciona offline</span><button class="ghost hide" id="inst" style="min-height:36px;margin-left:6px;background:transparent;color:#fff;border-color:#ffffff55">Instalar app</button></div>
+  <div id="sync"><i></i><span>Salvo neste aparelho · funciona offline</span><button class="ghost hide" id="inst" style="min-height:36px;background:transparent;color:#fff;border-color:#ffffff55">Instalar app</button></div>
   <button class="hero hide" id="hero"></button>
  </div>
 </header>
 
 <style>
+#stats{padding:22px 16px 0}
+.st{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+@media(max-width:620px){.st{grid-template-columns:minmax(0,1fr)}}
+.st h2{font-size:22px;margin-bottom:10px}
+.big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.big b{font:800 40px/1 Georgia,serif;color:var(--acc)}
+.big span{color:var(--mut)}
+.goal{height:10px;border-radius:10px;background:var(--line);overflow:hidden;margin:12px 0 8px}.goal b{display:block;height:100%;background:var(--gold)}
+.sts{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--mut)}
+.sts strong{display:block;font-size:20px;color:var(--ink)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;height:120px}
+.week div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;font-size:12px;color:var(--mut)}
+.week i{display:block;width:100%;max-width:28px;border-radius:6px 6px 2px 2px;background:var(--wine2);min-height:3px}
+.week .tod i{background:var(--gold)}
+.lk{color:var(--acc);font-weight:600;padding:0 4px;min-height:36px;text-decoration:underline}
+</style>
+<section id="stats" class="wrap hide">
+ <div class="st">
+  <div>
+   <h2>Seu ritmo</h2>
+   <div class="big"><b id="todayMin">0</b><span id="goalTxt">de 20 min hoje</span></div>
+   <div class="goal"><b id="goalBar" style="width:0%"></b></div>
+   <button class="lk" id="goalBtn">Mudar meta diária</button>
+   <div class="sts"><div><strong id="streak">0</strong>dias seguidos</div><div><strong id="totalH">0 h</strong>tempo total</div><div><strong id="doneN">0</strong>livros lidos</div></div>
+  </div>
+  <div><h2 style="font-size:16px;font-family:inherit;font-weight:600;color:var(--mut)">Últimos 7 dias (min)</h2><div class="week" id="week"></div></div>
+ </div>
+</section>
+
+<style>
 main{padding:26px 16px 60px}
-.head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:12px}
 .head h2{font-size:26px}.head span{color:var(--mut);font-size:14px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
+.ctl input{flex:1 1 180px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;margin-bottom:16px}
+.chips button{flex:none;border:1px solid var(--line);padding:0 14px;min-height:38px;border-radius:20px;background:var(--card);font-size:14px}
+.chips button[aria-pressed=true]{background:var(--wine2);color:#fff;border-color:transparent}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 16px}
 .book{text-align:left;padding:0;display:flex;flex-direction:column;gap:8px;color:inherit}
 .cv{aspect-ratio:3/4.2;border-radius:6px;overflow:hidden;background:var(--line);box-shadow:0 6px 18px #0002;position:relative}
 .cv img{width:100%;height:100%;object-fit:cover;display:block}
 .ph{display:grid;place-items:center;font:800 34px Georgia,serif;color:var(--wine);background:#f3dfe3;height:100%}
-.tag{position:absolute;left:6px;top:6px;background:#000b;color:#fff;font-size:11px;padding:2px 7px;border-radius:20px}
+.tag{position:absolute;left:6px;top:6px;background:#000b;color:#fff;font-size:11px;padding:2px 8px;border-radius:20px}
 .book h3{font-size:16px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .book .bar{background:var(--line)}.book .bar b{background:var(--wine2)}
 .book small{color:var(--mut);font-size:13px}
 #drop{border:2px dashed var(--line);border-radius:18px;padding:40px 20px;text-align:center;color:var(--mut)}
-#drop.over{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}
+#drop.over{border-color:var(--gold)}
 #drop h3{color:var(--ink);font-size:22px;margin-bottom:6px}
+#none{color:var(--mut)}
 </style>
 <main class="wrap">
  <div class="head"><h2>Livros</h2><span id="count"></span></div>
+ <div id="libctl" class="hide">
+  <div class="ctl"><input class="f" id="q" type="search" placeholder="Buscar na estante" aria-label="Buscar na estante">
+   <select class="f" id="sort" aria-label="Ordenar"><option value="recent">Lidos recentemente</option><option value="added">Adicionados</option><option value="title">Título (A–Z)</option><option value="progress">Progresso</option></select></div>
+  <div class="chips" id="chips"></div>
+ </div>
  <div id="grid"></div>
- <div id="drop"><h3>Arraste um PDF para cá</h3><p>ou toque em “Adicionar PDF”. A página onde você parou fica salva sozinha.</p><button class="ghost" id="addBtn2">Escolher arquivo</button></div>
+ <p id="none" class="hide">Nenhum livro aqui.</p>
+ <div id="drop"><h3>Adicione seu primeiro PDF</h3><p>Toque em “Adicionar PDF”. A página onde você parou fica salva sozinha.</p><button class="ghost" id="addBtn2">Escolher arquivo</button></div>
  <input type="file" id="file" accept="application/pdf,.pdf" multiple class="hide">
 </main>
 
 <style>
-#reader{position:fixed;inset:0;z-index:20;background:light-dark(#e9e5e6,#0b090a);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-.rbar{display:flex;align-items:center;gap:4px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));background:var(--wine);color:#fbeff1}
-.rbar h3{flex:1;font:600 15px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
-.ic{width:44px;display:grid;place-items:center;flex:none}
-.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#reader{position:fixed;inset:0;z-index:20;background:#e9e5e6;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:var(--ink)}
+#reader.t-sepia{background:#e6dbc4}#reader.t-noite{background:#0b0909}
+#reader.t-noite #stage canvas{filter:invert(.9) hue-rotate(180deg)}
+#reader.t-sepia #stage canvas{filter:sepia(.45) saturate(1.15) brightness(.96)}
+#reader.full .rbar,#reader.full .bot{display:none}
+.rbar{display:flex;align-items:center;gap:2px;padding:6px 6px;padding-top:max(6px,env(safe-area-inset-top));background:var(--wine);color:#fbeff1}
+.rbar h3{flex:1;font:600 15px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
 #bm.on svg{fill:var(--gold);stroke:var(--gold)}
-#stage{overflow:auto;padding:12px 8px;display:flex;justify-content:center;align-items:flex-start;touch-action:pan-x pan-y pinch-zoom}
+#tts.on{background:var(--gold);color:#241006}
+.aa{font:700 17px Georgia,serif}
+#stage{overflow:auto;padding:12px 8px;touch-action:pan-x pan-y pinch-zoom;position:relative;overscroll-behavior:contain}
 #cv{background:#fff;box-shadow:0 4px 20px #0003;border-radius:2px;display:block;margin:0 auto}
-#reader.night #cv{filter:invert(.92) hue-rotate(180deg)}
-#rmsg{color:var(--mut);margin:auto;text-align:center;padding:20px}
-.bot{display:flex;align-items:center;gap:6px;padding:6px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
-#rng{flex:1;accent-color:var(--wine2);height:44px}
-#pg{font-size:14px;color:var(--mut);white-space:nowrap;min-width:72px;text-align:center}
-#pgIn{width:64px;font-size:16px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);height:36px}
+#list{display:flex;flex-direction:column;align-items:center;gap:10px}
+.pgc{background:#fff;box-shadow:0 4px 20px #0002;position:relative;flex:none;max-width:none}
+.pgc canvas{display:block;width:100%;height:100%}
+.pgc::after{content:attr(data-n);position:absolute;inset:auto 0 -2px auto;font-size:11px;color:#999;padding:2px 6px}
+#rmsg{color:#6d6265;margin:40px auto;text-align:center;padding:20px}
+.bot{background:var(--card);border-top:1px solid var(--line);padding:4px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom))}
+#eta{font-size:12px;color:var(--mut);text-align:center;min-height:18px;padding-top:2px}
+.brow{display:flex;align-items:center;gap:6px}
+#rng{flex:1;accent-color:var(--wine2);height:40px}
+#pg{font-size:14px;color:var(--mut);white-space:nowrap;min-width:76px;text-align:center;padding:0 6px;text-decoration:underline dotted}
 </style>
 <section id="reader" class="hide" aria-label="Leitor">
  <div class="rbar">
   <button class="ic" id="back" aria-label="Voltar à estante"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
   <h3 id="rtitle"></h3>
-  <button class="ic" id="zo" aria-label="Diminuir zoom"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-  <button class="ic" id="zi" aria-label="Aumentar zoom"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="ic aa" id="aa" aria-label="Aparência e ajustes">Aa</button>
+  <button class="ic" id="tts" aria-label="Ler em voz alta"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg></button>
   <button class="ic" id="bm" aria-label="Marcar esta página"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></svg></button>
-  <button class="ic" id="pnl" aria-label="Notas e marcadores"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <button class="ic" id="pnl" aria-label="Sumário, busca e notas"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
  </div>
- <div id="stage"><canvas id="cv"></canvas><p id="rmsg" class="hide"></p></div>
+ <div id="stage"><canvas id="cv"></canvas><div id="list" class="hide"></div><p id="rmsg" class="hide"></p></div>
  <div class="bot">
-  <button class="ic ghost" id="prev" aria-label="Página anterior"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
-  <input type="range" id="rng" min="1" value="1" aria-label="Ir para página">
-  <span id="pg"></span>
-  <button class="ic ghost" id="next" aria-label="Próxima página"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+  <div id="eta"></div>
+  <div class="brow">
+   <button class="ic ghost" id="prev" aria-label="Página anterior"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+   <input type="range" id="rng" min="1" value="1" aria-label="Ir para página">
+   <button id="pg" aria-label="Ir para uma página"></button>
+   <button class="ic ghost" id="next" aria-label="Próxima página"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+  </div>
  </div>
 </section>
 
 <style>
-#panel{position:fixed;z-index:30;top:0;right:0;bottom:0;width:min(400px,100%);background:var(--card);box-shadow:-10px 0 40px #0004;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#panel{position:fixed;z-index:30;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--card);box-shadow:-10px 0 40px #0004;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
 .ph2{display:flex;align-items:center;justify-content:space-between;padding:10px 10px 0 18px}
 .ph2 h2{font-size:22px}
-.tabs{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line)}
-.tabs button{padding:0 14px;font-weight:600;color:var(--mut)}
+.tabs{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{padding:0 12px;font-weight:600;color:var(--mut);flex:none}
 .tabs button[aria-selected=true]{background:var(--wine2);color:#fff}
-.pb{overflow:auto;padding:16px;flex:1}
+.pb{overflow:auto;padding:16px;flex:1;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 .note textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font-size:16px;resize:vertical}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;flex-wrap:wrap}
 .row small{color:var(--mut)}
-ul.list{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px}
+ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
 .list li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
-.list .pgb{font-weight:600;color:light-dark(var(--wine2),var(--gold));padding:0 10px;min-height:36px;border:1px solid var(--line);margin-right:6px}
+.pgb{font-weight:600;color:var(--acc);padding:0 10px;min-height:36px;border:1px solid var(--line);margin-right:6px;background:var(--card)}
 .list p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.list .acts{display:flex;gap:2px;margin-top:4px}
-.list .acts button{font-size:13px;color:var(--mut);padding:0 8px;min-height:36px}
+.acts{display:flex;gap:2px}
+.acts button{font-size:13px;color:var(--mut);padding:0 8px;min-height:36px}
 .empty{color:var(--mut);font-size:15px}
+.toc{list-style:none;padding:0;margin:0}
+.toc button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:8px 6px;border-radius:8px;min-height:44px;align-items:center}
+.toc button span{color:var(--mut);font-size:13px;flex:none}
+.toc .cur{background:color-mix(in srgb,var(--gold) 22%,transparent)}
+.toc .d1{padding-left:22px;font-size:15px}.toc .d2{padding-left:38px;font-size:14px;color:var(--mut)}
+.sr{display:flex;gap:8px}
+.sr input{flex:1}
+#sres li{cursor:pointer}
+#sres mark{background:var(--gold);color:#241006;border-radius:3px;padding:0 2px}
+#sstat{font-size:14px;color:var(--mut);margin-top:10px}
 .set{display:grid;gap:12px}
-.set label{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-height:52px}
+.set h3{font:600 13px system-ui,sans-serif;color:var(--mut);margin-top:6px}
+.set label,.opt{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-height:52px}
 .set input[type=checkbox]{width:22px;height:22px;accent-color:var(--wine2)}
+.seg{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px;border:1px solid var(--line)}
+.seg button{padding:0 9px;min-height:38px;font-size:14px;flex:1;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--wine2);color:#fff}
 .danger{color:#c2253c;border:1px solid var(--line);padding:0 14px}
 </style>
-<aside id="panel" class="hide" aria-label="Notas e marcadores">
- <div class="ph2"><h2>Página <span id="ppg"></span></h2><button class="ic" id="pclose" aria-label="Fechar"><svg viewBox="0 0 24 24" style="width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<aside id="panel" class="hide" aria-label="Painel do livro">
+ <div class="ph2"><h2>Página <span id="ppg"></span></h2><button class="ic" id="pclose" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
  <div class="tabs" role="tablist">
-  <button role="tab" data-t="notes" aria-selected="true">Notas</button>
+  <button role="tab" data-t="toc" aria-selected="true">Sumário</button>
+  <button role="tab" data-t="find" aria-selected="false">Buscar</button>
+  <button role="tab" data-t="notes" aria-selected="false">Notas</button>
   <button role="tab" data-t="marks" aria-selected="false">Marcadores</button>
-  <button role="tab" data-t="opts" aria-selected="false">Livro</button>
+  <button role="tab" data-t="opts" aria-selected="false">Ajustes</button>
  </div>
  <div class="pb">
-  <div id="t-notes">
+  <div id="t-toc"><ul class="toc" id="toclist"></ul></div>
+  <div id="t-find" class="hide">
+   <form class="sr" id="sform"><input class="f" id="sq" type="search" placeholder="Palavra ou frase" aria-label="Buscar no livro"><button class="btn">Buscar</button></form>
+   <div id="sstat"></div><ul class="list" id="sres"></ul>
+  </div>
+  <div id="t-notes" class="hide">
    <div class="note"><textarea id="ntxt" placeholder="Escreva uma anotação sobre esta página…"></textarea>
     <div class="row"><small id="nhint"></small><span><button class="ghost hide" id="ncancel">Cancelar</button> <button class="btn" id="nsave">Salvar nota</button></span></div></div>
    <ul class="list" id="nlist"></ul>
+   <button class="ghost hide" id="ncopy" style="margin-top:14px;width:100%">Copiar todas as notas deste livro</button>
   </div>
   <div id="t-marks" class="hide"><button class="btn" id="bm2" style="width:100%"></button><ul class="list" id="mlist"></ul></div>
   <div id="t-opts" class="hide set">
-   <label>Modo noite na leitura <input type="checkbox" id="night"></label>
-   <label>Título <input id="ren" style="flex:1;border:1px solid var(--line);border-radius:8px;background:var(--bg);height:40px;padding:0 10px;font-size:16px"></label>
-   <p class="empty" id="where"></p>
-   <button class="ghost" id="exp">Exportar backup (notas, marcadores e progresso)</button>
+   <h3>Leitura</h3>
+   <div class="opt"><span>Modo</span><div class="seg" id="segMode"><button data-v="page">Página</button><button data-v="scroll">Rolagem</button></div></div>
+   <div class="opt"><span>Tema</span><div class="seg" id="segTheme"><button data-v="claro">Claro</button><button data-v="sepia">Sépia</button><button data-v="noite">Noite</button></div></div>
+   <div class="opt"><span>Zoom</span><div class="seg"><button id="zo" aria-label="Diminuir">−</button><button id="zr" aria-label="Ajustar à tela">Ajustar</button><button id="zi" aria-label="Aumentar">+</button></div></div>
+   <label>Tocar nas bordas para virar página <input type="checkbox" id="optTap"></label>
+   <label>Manter a tela ligada <input type="checkbox" id="optAwake"></label>
+   <div class="opt"><span>Velocidade da voz</span><select class="f" id="rate" style="height:38px"><option value="0.8">0,8×</option><option value="1">1×</option><option value="1.2">1,2×</option><option value="1.4">1,4×</option><option value="1.7">1,7×</option></select></div>
+   <p class="empty" style="margin:0;font-size:13px">Dica: toque no meio da página para esconder as barras (tela cheia).</p>
+   <h3>Este livro</h3>
+   <div class="opt"><span>Status</span><div class="seg" id="segStatus"><button data-v="quero">Quero ler</button><button data-v="lendo">Lendo</button><button data-v="lido">Lido</button></div></div>
+   <label>Título <input class="f" id="ren" style="flex:1;height:40px"></label>
+   <p class="empty" id="where" style="margin:0;font-size:14px"></p>
+   <h3>Backup</h3>
+   <button class="ghost" id="exp">Exportar backup (notas, marcadores, progresso)</button>
    <button class="ghost" id="imp">Importar backup</button>
    <input type="file" id="impf" accept="application/json,.json" class="hide">
    <button class="danger" id="del">Remover este livro</button>
@@ -164,12 +252,27 @@ ul.list{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px}
 </aside>
 
 <style>
-#dlg{position:fixed;inset:0;z-index:50;background:#0008;display:grid;place-items:center;padding:16px}
-#dlg>div{background:var(--card);border-radius:16px;padding:22px;max-width:380px;width:100%}
-#dlg h3{font-size:22px;margin-bottom:8px}
-#toast{position:fixed;z-index:60;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
+#nb{position:fixed;inset:0;z-index:25;background:var(--bg);overflow:auto;padding:16px;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+#nb h2{font-size:30px}
+#nb h3{font-size:19px;margin:22px 0 6px}
 </style>
-<div id="dlg" class="hide" role="dialog" aria-modal="true"><div><h3 id="dlgT"></h3><p id="dlgP" class="empty"></p><div class="row" style="justify-content:flex-end"><button class="ghost" id="dlgN">Cancelar</button><button class="btn" id="dlgY" style="background:#c2253c;color:#fff">Remover</button></div></div></div>
+<section id="nb" class="hide" aria-label="Caderno">
+ <div class="wrap">
+  <div class="row" style="margin:0 0 6px;flex-wrap:nowrap"><h2>Caderno</h2><span style="display:flex;gap:6px;align-items:center"><button class="ghost" id="nbCopy">Copiar tudo</button> <button class="ic" id="nbClose" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></div>
+  <p class="empty" style="margin:0">Todas as suas anotações, de todos os livros, num lugar só.</p>
+  <input class="f" id="nbq" type="search" placeholder="Buscar nas notas" style="width:100%;margin-top:14px" aria-label="Buscar nas notas">
+  <div id="nbList"></div>
+ </div>
+</section>
+
+<style>
+#dlg{position:fixed;inset:0;z-index:50;background:#0008;display:grid;place-items:center;padding:16px}
+#dlg>form{background:var(--card);border-radius:16px;padding:22px;max-width:380px;width:100%}
+#dlg h3{font-size:22px;margin-bottom:8px}
+#dlgI{width:100%;margin-top:8px}
+#toast{position:fixed;z-index:60;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
+</style>
+<div id="dlg" class="hide" role="dialog" aria-modal="true"><form id="dlgF"><h3 id="dlgT"></h3><p id="dlgP" class="empty" style="margin:0"></p><input class="f hide" id="dlgI" inputmode="numeric"><div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="ghost" id="dlgN">Cancelar</button><button class="btn" id="dlgY">OK</button></div></form></div>
 <div id="toast" class="hide" role="status"></div>
 
 <script src="lib/pdf.min.js"></script>
