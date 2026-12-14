@@ -359,34 +359,51 @@ function saySys(text,tok){return new Promise(res=>{
  const u=new SpeechSynthesisUtterance(text);u.lang='pt-BR';const v=sysVoice();if(v)u.voice=v;u.rate=+P.rate||1;
  const done=()=>{T.stopFn=null;res()};u.onend=done;u.onerror=done;T.stopFn=()=>{speechSynthesis.cancel();done()};
  if(tok===T.tok)speechSynthesis.speak(u);else done()})}
+// Um só player, "liberado" no momento do toque: o celular bloqueia áudio que começa
+// segundos depois do toque, e a voz neural leva alguns segundos para ficar pronta.
+const AU=new Audio();AU.preload='auto';
+const SILENT=(()=>{const n=800,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+ return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))})();
+function unlockAudio(){try{AU.src=SILENT;AU.muted=false;const p=AU.play();p&&p.catch(()=>{})}catch{}}
 function playBlob(blob,tok){return new Promise(res=>{
- const url=URL.createObjectURL(blob),a=new Audio(url);a.playbackRate=+P.rate||1;a.preservesPitch=true;T.audio=a;
- const done=()=>{a.pause();URL.revokeObjectURL(url);if(T.audio===a)T.audio=null;T.stopFn=null;res()};
- a.onended=done;a.onerror=done;T.stopFn=done;
- if(tok!==T.tok)return done();a.play().catch(done)})}
+ if(tok!==T.tok)return res('stop');
+ const url=URL.createObjectURL(blob);let fin=false;
+ const done=r=>{if(fin)return;fin=true;AU.onended=AU.onerror=null;URL.revokeObjectURL(url);T.stopFn=null;res(r)};
+ AU.onended=()=>done('ok');AU.onerror=()=>done('erro');T.stopFn=()=>{AU.pause();done('stop')};
+ AU.src=url;AU.playbackRate=+P.rate||1;AU.preservesPitch=true;T.audio=AU;
+ AU.play().catch(e=>done(e&&e.name==='NotAllowedError'?'bloqueado':'erro'))})}
 function chunksOf(txt){const out=[];let cur='';for(const s of (txt.match(/[^.!?;:]+[.!?;:]*\s*/g)||[txt])){if((cur+s).length>180&&cur){out.push(cur);cur=''}cur+=s}if(cur.trim())out.push(cur);return out}
 async function readPage(){
  const tok=T.tok;if(!T.on||!R.doc)return;
- const txt=await pageText(R.page);if(tok!==T.tok||!T.on)return;
+ const pageNo=R.page;const txt=await pageText(pageNo);if(tok!==T.tok||!T.on)return;
  const parts=chunksOf(txt);let neural=P.engine==='piper';
- let ses=null;if(neural){try{ses=await piperSession()}catch{neural=false;if(tok===T.tok)toast('Voz neural indisponível agora — usando a voz do aparelho',3500)}}
+ let ses=null;if(neural){try{ses=await piperSession()}catch(e){console.error(e);neural=false;if(tok===T.tok)toast('Voz neural indisponível agora — usando a voz do aparelho',3500)}}
  if(!neural&&!('speechSynthesis' in window)){stopTTS();toast('Este navegador não tem leitura em voz alta');return}
- let pre=null;
- for(let i=0;i<parts.length;i++){
-  if(tok!==T.tok||!T.on)return;
-  if(neural){const cur=pre||ses.predict(parts[i]);pre=i+1<parts.length?ses.predict(parts[i+1]):null;
-   let blob;try{blob=await cur}catch(e){console.error(e);continue}if(tok!==T.tok)return;await playBlob(blob,tok)}
-  else await saySys(parts[i],tok);
- }
+ if(neural&&parts.length){
+  const gen=i=>(T.carry&&T.carry.page===pageNo&&T.carry.text===parts[i]&&i===0)?T.carry.p:ses.predict(parts[i]);
+  let next=gen(0);T.carry=null;
+  for(let i=0;i<parts.length;i++){
+   let blob;try{blob=await next}catch(e){console.error(e);stopTTS();toast('A voz neural deu erro: '+(e.message||e)+'. Tente “Do aparelho” em Ajustes.',6000);return}
+   if(tok!==T.tok||!T.on)return;
+   // prepara a próxima frase (ou a 1ª da próxima página) enquanto esta toca
+   if(i+1<parts.length)next=gen(i+1);
+   else if(pageNo<N())pageText(pageNo+1).then(t=>{const c=chunksOf(t)[0];if(c&&tok===T.tok)T.carry={page:pageNo+1,text:c,p:ses.predict(c)}}).catch(()=>{});
+   const r=await playBlob(blob,tok);
+   if(r==='bloqueado'){stopTTS();toast('O celular bloqueou o som. Toque no alto-falante de novo.',5000);return}
+   if(r==='stop'||tok!==T.tok||!T.on)return;
+  }
+ }else if(!neural){for(const part of parts){if(tok!==T.tok||!T.on)return;await saySys(part,tok)}}
  if(tok!==T.tok||!T.on)return;
  if(R.page<N()){go(R.page+1,{fromTTS:true});readPage()}else{stopTTS();toast('Fim do livro')}
 }
 function restartTTS(){T.tok++;T.stopFn&&T.stopFn();try{speechSynthesis.cancel()}catch{}readPage()}
-function stopTTS(){if(!T.on)return;T.on=false;T.tok++;T.stopFn&&T.stopFn();try{speechSynthesis.cancel()}catch{}$('tts').classList.remove('on');$('tts').setAttribute('aria-label','Ler em voz alta')}
+function stopTTS(){if(!T.on)return;T.on=false;T.tok++;T.carry=null;T.stopFn&&T.stopFn();try{speechSynthesis.cancel()}catch{}$('tts').classList.remove('on');$('tts').setAttribute('aria-label','Ler em voz alta')}
 $('tts').onclick=()=>{
  if(T.on){stopTTS();return}
  if(P.engine==='piper'&&!PV.ready){openPanel('opts');toast('Baixe a voz neural uma vez, ou escolha “Do aparelho”.',4000);return}
- T.on=true;T.tok++;$('tts').classList.add('on');$('tts').setAttribute('aria-label','Parar leitura');readPage();toast('Lendo em voz alta. Toque de novo para parar.');
+ if(P.engine==='piper')unlockAudio();
+ T.on=true;T.tok++;T.carry=null;$('tts').classList.add('on');$('tts').setAttribute('aria-label','Parar leitura');readPage();toast(P.engine==='piper'?'Preparando a voz… começa em alguns segundos.':'Lendo em voz alta. Toque de novo para parar.',3500);
 };
 $('segEngine').onclick=e=>{const v=e.target.dataset.v;if(!v)return;P.engine=v;savePrefs();updVoiceUI();if(T.on)restartTTS()};
 $('vSel').onchange=e=>{P.voiceURI=e.target.value;savePrefs();if(T.on&&P.engine==='system')restartTTS()};
@@ -394,7 +411,7 @@ $('pDl').onclick=piperDownload;
 $('vTest').onclick=async()=>{
  const s='Olá! Esta é a voz que vai ler os seus livros. Dá para ajustar a velocidade logo acima.';
  stopTTS();const tok=++T.tok;
- if(P.engine==='piper'){if(!PV.ready){toast('Baixe a voz neural primeiro');return}try{$('vTest').textContent='Gerando…';const b=await (await piperSession()).predict(s);$('vTest').textContent='Ouvir amostra';await playBlob(b,tok)}catch{$('vTest').textContent='Ouvir amostra';toast('Não consegui gerar a amostra')}}
+ if(P.engine==='piper'){if(!PV.ready){toast('Baixe a voz neural primeiro');return}unlockAudio();try{$('vTest').textContent='Gerando…';const b=await (await piperSession()).predict(s);$('vTest').textContent='Ouvir amostra';const r=await playBlob(b,tok);if(r==='bloqueado')toast('O celular bloqueou o som. Toque de novo.')}catch(e){$('vTest').textContent='Ouvir amostra';toast('Não consegui gerar a amostra: '+(e.message||e),5000)}}
  else if('speechSynthesis' in window)saySys(s,tok);
 };
 
