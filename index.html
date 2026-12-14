@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Minha estante</title>
+<meta name="description" content="Leitor de PDFs com marcador, progresso e anotações.">
+<meta name="theme-color" content="#4a1424">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Estante">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf8,#141113);--ink:light-dark(#1b1416,#f1ebec);--mut:light-dark(#6d6265,#a89ea1);--card:light-dark(#fff,#1e191b);--line:light-dark(#e7e1e2,#2f282b);--wine:#4a1424;--wine2:light-dark(#6b1f34,#3a0f1c);--gold:#f5b11c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Charter,"Bitstream Charter","Noto Serif",Georgia,serif;line-height:1.05;margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:10px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.btn{background:var(--gold);color:#241006;font-weight:600;padding:0 18px}
+.ghost{border:1px solid var(--line);padding:0 14px;background:var(--card)}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--wine);color:#fbeff1;padding:28px 16px 34px;padding-top:calc(28px + env(safe-area-inset-top))}
+.wrap{max-width:1100px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:clamp(34px,7vw,50px);font-weight:800}
+header p{margin:6px 0 0;color:#e7c9cf;font-size:15px}
+#sync{font-size:13px;color:#e7c9cf;margin-top:14px;display:flex;align-items:center;gap:8px}
+#sync i{width:8px;height:8px;border-radius:50%;background:#c9a1a9;display:inline-block}
+#sync.on i{background:var(--gold)}
+.hero{margin-top:22px;display:grid;grid-template-columns:110px minmax(0,1fr);gap:18px;align-items:center;background:var(--wine2);border-radius:18px;padding:16px;cursor:pointer;text-align:left;width:100%;color:inherit}
+.hero img,.hero .ph{width:110px;aspect-ratio:3/4.2;object-fit:cover;border-radius:6px;box-shadow:0 10px 24px #0007;background:#fff}
+.hero small{color:var(--gold);font-weight:600;font-size:13px}
+.hero h2{font-size:clamp(22px,4.5vw,30px);margin:4px 0 10px;color:#fff}
+.bar{height:6px;border-radius:6px;background:#ffffff33;overflow:hidden}.bar b{display:block;height:100%;background:var(--gold)}
+.hero span{display:block;font-size:14px;color:#e7c9cf;margin-top:8px}
+</style>
+<header>
+ <div class="wrap">
+  <div class="top">
+   <div><h1>Minha estante</h1><p>Seus PDFs com marcador, progresso e anotações.</p></div>
+   <button class="btn" id="addBtn">+ Adicionar PDF</button>
+  </div>
+  <div id="sync" class="on"><i></i><span>Salvo neste aparelho · funciona offline</span><button class="ghost hide" id="inst" style="min-height:36px;margin-left:6px;background:transparent;color:#fff;border-color:#ffffff55">Instalar app</button></div>
+  <button class="hero hide" id="hero"></button>
+ </div>
+</header>
+
+<style>
+main{padding:26px 16px 60px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
+.head h2{font-size:26px}.head span{color:var(--mut);font-size:14px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 16px}
+.book{text-align:left;padding:0;display:flex;flex-direction:column;gap:8px;color:inherit}
+.cv{aspect-ratio:3/4.2;border-radius:6px;overflow:hidden;background:var(--line);box-shadow:0 6px 18px #0002;position:relative}
+.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.ph{display:grid;place-items:center;font:800 34px Georgia,serif;color:var(--wine);background:#f3dfe3;height:100%}
+.tag{position:absolute;left:6px;top:6px;background:#000b;color:#fff;font-size:11px;padding:2px 7px;border-radius:20px}
+.book h3{font-size:16px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.book .bar{background:var(--line)}.book .bar b{background:var(--wine2)}
+.book small{color:var(--mut);font-size:13px}
+#drop{border:2px dashed var(--line);border-radius:18px;padding:40px 20px;text-align:center;color:var(--mut)}
+#drop.over{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent)}
+#drop h3{color:var(--ink);font-size:22px;margin-bottom:6px}
+</style>
+<main class="wrap">
+ <div class="head"><h2>Livros</h2><span id="count"></span></div>
+ <div id="grid"></div>
+ <div id="drop"><h3>Arraste um PDF para cá</h3><p>ou toque em “Adicionar PDF”. A página onde você parou fica salva sozinha.</p><button class="ghost" id="addBtn2">Escolher arquivo</button></div>
+ <input type="file" id="file" accept="application/pdf,.pdf" multiple class="hide">
+</main>
+
+<style>
+#reader{position:fixed;inset:0;z-index:20;background:light-dark(#e9e5e6,#0b090a);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.rbar{display:flex;align-items:center;gap:4px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));background:var(--wine);color:#fbeff1}
+.rbar h3{flex:1;font:600 15px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+.ic{width:44px;display:grid;place-items:center;flex:none}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#bm.on svg{fill:var(--gold);stroke:var(--gold)}
+#stage{overflow:auto;padding:12px 8px;display:flex;justify-content:center;align-items:flex-start;touch-action:pan-x pan-y pinch-zoom}
+#cv{background:#fff;box-shadow:0 4px 20px #0003;border-radius:2px;display:block;margin:0 auto}
+#reader.night #cv{filter:invert(.92) hue-rotate(180deg)}
+#rmsg{color:var(--mut);margin:auto;text-align:center;padding:20px}
+.bot{display:flex;align-items:center;gap:6px;padding:6px 8px;padding-bottom:max(6px,env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+#rng{flex:1;accent-color:var(--wine2);height:44px}
+#pg{font-size:14px;color:var(--mut);white-space:nowrap;min-width:72px;text-align:center}
+#pgIn{width:64px;font-size:16px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);height:36px}
+</style>
+<section id="reader" class="hide" aria-label="Leitor">
+ <div class="rbar">
+  <button class="ic" id="back" aria-label="Voltar à estante"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <h3 id="rtitle"></h3>
+  <button class="ic" id="zo" aria-label="Diminuir zoom"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button class="ic" id="zi" aria-label="Aumentar zoom"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="ic" id="bm" aria-label="Marcar esta página"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></svg></button>
+  <button class="ic" id="pnl" aria-label="Notas e marcadores"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+ </div>
+ <div id="stage"><canvas id="cv"></canvas><p id="rmsg" class="hide"></p></div>
+ <div class="bot">
+  <button class="ic ghost" id="prev" aria-label="Página anterior"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <input type="range" id="rng" min="1" value="1" aria-label="Ir para página">
+  <span id="pg"></span>
+  <button class="ic ghost" id="next" aria-label="Próxima página"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+ </div>
+</section>
+
+<style>
+#panel{position:fixed;z-index:30;top:0;right:0;bottom:0;width:min(400px,100%);background:var(--card);box-shadow:-10px 0 40px #0004;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.ph2{display:flex;align-items:center;justify-content:space-between;padding:10px 10px 0 18px}
+.ph2 h2{font-size:22px}
+.tabs{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.tabs button{padding:0 14px;font-weight:600;color:var(--mut)}
+.tabs button[aria-selected=true]{background:var(--wine2);color:#fff}
+.pb{overflow:auto;padding:16px;flex:1}
+.note textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font-size:16px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;flex-wrap:wrap}
+.row small{color:var(--mut)}
+ul.list{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px}
+.list li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.list .pgb{font-weight:600;color:light-dark(var(--wine2),var(--gold));padding:0 10px;min-height:36px;border:1px solid var(--line);margin-right:6px}
+.list p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.list .acts{display:flex;gap:2px;margin-top:4px}
+.list .acts button{font-size:13px;color:var(--mut);padding:0 8px;min-height:36px}
+.empty{color:var(--mut);font-size:15px}
+.set{display:grid;gap:12px}
+.set label{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-height:52px}
+.set input[type=checkbox]{width:22px;height:22px;accent-color:var(--wine2)}
+.danger{color:#c2253c;border:1px solid var(--line);padding:0 14px}
+</style>
+<aside id="panel" class="hide" aria-label="Notas e marcadores">
+ <div class="ph2"><h2>Página <span id="ppg"></span></h2><button class="ic" id="pclose" aria-label="Fechar"><svg viewBox="0 0 24 24" style="width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+ <div class="tabs" role="tablist">
+  <button role="tab" data-t="notes" aria-selected="true">Notas</button>
+  <button role="tab" data-t="marks" aria-selected="false">Marcadores</button>
+  <button role="tab" data-t="opts" aria-selected="false">Livro</button>
+ </div>
+ <div class="pb">
+  <div id="t-notes">
+   <div class="note"><textarea id="ntxt" placeholder="Escreva uma anotação sobre esta página…"></textarea>
+    <div class="row"><small id="nhint"></small><span><button class="ghost hide" id="ncancel">Cancelar</button> <button class="btn" id="nsave">Salvar nota</button></span></div></div>
+   <ul class="list" id="nlist"></ul>
+  </div>
+  <div id="t-marks" class="hide"><button class="btn" id="bm2" style="width:100%"></button><ul class="list" id="mlist"></ul></div>
+  <div id="t-opts" class="hide set">
+   <label>Modo noite na leitura <input type="checkbox" id="night"></label>
+   <label>Título <input id="ren" style="flex:1;border:1px solid var(--line);border-radius:8px;background:var(--bg);height:40px;padding:0 10px;font-size:16px"></label>
+   <p class="empty" id="where"></p>
+   <button class="ghost" id="exp">Exportar backup (notas, marcadores e progresso)</button>
+   <button class="ghost" id="imp">Importar backup</button>
+   <input type="file" id="impf" accept="application/json,.json" class="hide">
+   <button class="danger" id="del">Remover este livro</button>
+  </div>
+ </div>
+</aside>
+
+<style>
+#dlg{position:fixed;inset:0;z-index:50;background:#0008;display:grid;place-items:center;padding:16px}
+#dlg>div{background:var(--card);border-radius:16px;padding:22px;max-width:380px;width:100%}
+#dlg h3{font-size:22px;margin-bottom:8px}
+#toast{position:fixed;z-index:60;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
+</style>
+<div id="dlg" class="hide" role="dialog" aria-modal="true"><div><h3 id="dlgT"></h3><p id="dlgP" class="empty"></p><div class="row" style="justify-content:flex-end"><button class="ghost" id="dlgN">Cancelar</button><button class="btn" id="dlgY" style="background:#c2253c;color:#fff">Remover</button></div></div></div>
+<div id="toast" class="hide" role="status"></div>
+
+<script src="lib/pdf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

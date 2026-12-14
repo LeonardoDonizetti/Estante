@@ -1,0 +1,20 @@
+{
+  "name": "Estante — leitor de PDF",
+  "short_name": "Estante",
+  "description": "Leitor de e-books em PDF com marcador, progresso e anotações.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#4a1424",
+  "theme_color": "#4a1424",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "file_handlers": [
+    {"action": "./", "accept": {"application/pdf": [".pdf"]}}
+  ]
+}
