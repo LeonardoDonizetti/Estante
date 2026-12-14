@@ -20,6 +20,8 @@ function ask(title,text,{yes='OK',danger=false,input=null}={}){return new Promis
 })}
 
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';
+// fontes e mapas de caracteres: sem eles, alguns PDFs mostram páginas sem texto
+const DOCOPT={cMapUrl:'lib/cmaps/',cMapPacked:true,standardFontDataUrl:'lib/standard_fonts/',useSystemFonts:true};
 
 /* ---------- banco local ---------- */
 const idb=(()=>{let p;
@@ -94,7 +96,7 @@ async function addFile(f){
  toast(`Preparando “${f.name}”…`,60000);
  try{
   const buf=await f.arrayBuffer();
-  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise;
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0)),...DOCOPT}).promise;
   const id=uid();
   const b={id,title:f.name.replace(/\.pdf$/i,'').replace(/_+/g,' ').trim()||'Sem título',file:f.name,pages:doc.numPages,page:1,bookmarks:[],notes:[],status:'quero',readMs:0,turns:0,cover:await thumb(doc).catch(()=>''),added:Date.now(),size:f.size};
   await idb.putFile(id,new Blob([buf],{type:'application/pdf'}));
@@ -120,7 +122,7 @@ async function openBook(id,atPage){
  try{
   let doc=R.cache.get(id);
   if(!doc){const blob=await idb.file(id);if(!blob)throw new Error('o arquivo deste livro não está mais neste aparelho');
-   doc=await pdfjsLib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
+   doc=await pdfjsLib.getDocument({data:new Uint8Array(await blob.arrayBuffer()),...DOCOPT}).promise;
    R.cache.set(id,doc);if(R.cache.size>3){const k=R.cache.keys().next().value;if(k!==id){R.cache.get(k).destroy?.();R.cache.delete(k)}}}
   if(R.book!==b)return;
   R.doc=doc;b.pages=doc.numPages;
@@ -180,47 +182,73 @@ function onPageChanged(n,prev){
 function go(n,{first=false,fromTTS=false}={}){
  if(!R.doc)return;n=Math.min(Math.max(1,n|0),N());
  const prev=R.page;R.page=n;setPageUI();
- if(P.mode==='scroll'){const el=list.children[n-1];if(el){R.lockScroll=true;stage.scrollTop=el.offsetTop-12;requestAnimationFrame(()=>{R.lockScroll=false})}}
+ if(P.mode==='scroll'){const el=list.children[n-1];if(el){R.lockScroll=true;stage.scrollTop=el.offsetTop-12;requestAnimationFrame(()=>{R.lockScroll=false;pump()})}}
  else{draw();stage.scrollTo(0,0)}
  if(n!==prev&&!first)onPageChanged(n,prev);
  if(T.on&&!fromTTS&&!first)restartTTS()
 }
 function fitScale(v1){return Math.min((stage.clientWidth-16)/v1.width,innerWidth>900?(stage.clientHeight-24)/v1.height*1.4:9)}
+// limita o tamanho do canvas: canvas gigante (zoom alto, tela de alta densidade) fica em branco no celular
+const MAXPX=10e6;
+function dprFor(w,h,max){let d=Math.min(devicePixelRatio||1,max);if(w*h*d*d>MAXPX)d=Math.sqrt(MAXPX/(w*h));return Math.max(.5,d)}
 async function draw(){
  const n=R.page,doc=R.doc;if(!doc||P.mode!=='page')return;
- const p=await doc.getPage(n);if(n!==R.page||doc!==R.doc)return;
- const v1=p.getViewport({scale:1});const vp=p.getViewport({scale:fitScale(v1)*R.zoom});const dpr=Math.min(devicePixelRatio||1,2.5);
+ let p;try{p=await doc.getPage(n)}catch(e){console.error(e);return pageErr(n)}
+ if(n!==R.page||doc!==R.doc)return;
+ const v1=p.getViewport({scale:1});const vp=p.getViewport({scale:fitScale(v1)*R.zoom});const dpr=dprFor(vp.width,vp.height,2.5);
  if(R.task){try{R.task.cancel()}catch{}}
  const off=document.createElement('canvas');off.width=Math.floor(vp.width*dpr);off.height=Math.floor(vp.height*dpr);
  const task=p.render({canvasContext:off.getContext('2d'),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null});R.task=task;
- try{await task.promise}catch{return}
+ try{await task.promise}catch(e){if(e&&e.name==='RenderingCancelledException')return;console.error(e);if(n===R.page)pageErr(n);return}
  if(n!==R.page||P.mode!=='page')return;
  cv.width=off.width;cv.height=off.height;cv.style.width=Math.floor(vp.width)+'px';cv.style.height=Math.floor(vp.height)+'px';cv.getContext('2d').drawImage(off,0,0);
+ off.width=off.height=0;
 }
-/* modo rolagem contínua: só desenha as páginas perto da tela */
-let io=null;const rendered=new Set();
+function pageErr(n){toast(`Não consegui desenhar a página ${n}. Tente diminuir o zoom.`,3500)}
+
+/* modo rolagem contínua: desenha só as páginas perto da tela, uma de cada vez */
+const RS={busy:false,gen:0};
 function colW(){return Math.floor(Math.min(stage.clientWidth-16,900)*R.zoom)}
 function buildList(){
- const w=colW();R.colW=w;rendered.clear();
+ const w=colW();R.colW=w;RS.gen++;
  list.innerHTML=Array.from({length:N()},(_,i)=>`<div class="pgc" data-n="${i+1}" style="width:${w}px;height:${Math.round(w*R.ratio)}px"></div>`).join('');
- io&&io.disconnect();
- io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting)renderPgc(e.target)},{root:stage,rootMargin:'900px 0px'});
- for(const el of list.children)io.observe(el);
- const el=list.children[R.page-1];if(el){R.lockScroll=true;stage.scrollTop=el.offsetTop-12;requestAnimationFrame(()=>{R.lockScroll=false})}
+ const el=list.children[R.page-1];if(el){R.lockScroll=true;stage.scrollTop=el.offsetTop-12;requestAnimationFrame(()=>{R.lockScroll=false;pump()})}
+}
+function visRange(){
+ const ch=list.children;if(!ch.length)return[1,0];
+ const top=stage.scrollTop,bot=top+stage.clientHeight;let lo=0,hi=ch.length-1;
+ while(lo<hi){const m=(lo+hi+1)>>1;if(ch[m].offsetTop<=top)lo=m;else hi=m-1}
+ let last=lo;while(last+1<ch.length&&ch[last+1].offsetTop<bot)last++;
+ return[lo+1,last+1];
+}
+// fila: primeiro as páginas visíveis, depois 2 antes/depois; libera as distantes
+async function pump(){
+ if(RS.busy||P.mode!=='scroll'||!R.doc)return;
+ const ch=list.children,[a,b]=visRange();
+ for(const el of ch){const n=+el.dataset.n;if(el.dataset.r==='1'&&(n<a-5||n>b+5)){el.replaceChildren();el.dataset.r=''}}
+ const want=[];for(let n=a;n<=b;n++)want.push(n);for(let k=1;k<=2;k++){want.push(b+k,a-k)}
+ const next=want.find(n=>n>=1&&n<=ch.length&&ch[n-1].dataset.r!=='1'&&!(+ch[n-1].dataset.fail>=3));
+ if(!next)return;
+ RS.busy=true;const ok=await renderPgc(ch[next-1]);RS.busy=false;
+ if(ok===false&&ch[next-1])ch[next-1].dataset.fail=(+ch[next-1].dataset.fail||0)+1;
+ setTimeout(pump,ok===false?400:0);
 }
 async function renderPgc(el){
- const n=+el.dataset.n;if(el.dataset.r)return;el.dataset.r='1';
- const doc=R.doc;const p=await doc.getPage(n);if(doc!==R.doc)return;
- const v1=p.getViewport({scale:1});const w=R.colW;const vp=p.getViewport({scale:w/v1.width});const dpr=Math.min(devicePixelRatio||1,2);
- el.style.height=Math.round(vp.height)+'px';
- const c=document.createElement('canvas');c.width=Math.floor(vp.width*dpr);c.height=Math.floor(vp.height*dpr);
- try{await p.render({canvasContext:c.getContext('2d'),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null}).promise}catch{el.dataset.r='';return}
- if(doc!==R.doc||!el.isConnected)return;
- el.replaceChildren(c);rendered.add(el);
- if(rendered.size>14){for(const o of [...rendered].sort((a,b)=>Math.abs(+b.dataset.n-R.page)-Math.abs(+a.dataset.n-R.page)).slice(0,rendered.size-14)){o.replaceChildren();o.dataset.r='';rendered.delete(o)}}
+ const n=+el.dataset.n,doc=R.doc,gen=RS.gen;
+ try{
+  const p=await doc.getPage(n);if(doc!==R.doc||gen!==RS.gen)return;
+  const v1=p.getViewport({scale:1});const vp=p.getViewport({scale:R.colW/v1.width});const dpr=dprFor(vp.width,vp.height,2);
+  const c=document.createElement('canvas');c.width=Math.floor(vp.width*dpr);c.height=Math.floor(vp.height*dpr);
+  await p.render({canvasContext:c.getContext('2d'),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null}).promise;
+  if(doc!==R.doc||gen!==RS.gen||!el.isConnected)return;
+  const h=Math.round(vp.height),old=el.offsetHeight;
+  el.style.height=h+'px';el.replaceChildren(c);el.dataset.r='1';el.dataset.fail='';
+  if(h!==old&&el.offsetTop<stage.scrollTop)stage.scrollTop+=h-old; // mantém a posição se a página acima mudou de altura
+  return true;
+ }catch(e){console.error('página',n,e);return false}
 }
 let raf=0;
-stage.addEventListener('scroll',()=>{if(P.mode!=='scroll'||raf)return;raf=requestAnimationFrame(()=>{raf=0;if(R.lockScroll||!R.doc)return;
+stage.addEventListener('scroll',()=>{if(P.mode!=='scroll'||raf)return;raf=requestAnimationFrame(()=>{raf=0;if(!R.doc)return;pump();if(R.lockScroll)return;
  const ch=list.children,y=stage.scrollTop+stage.clientHeight*.35;let lo=0,hi=ch.length-1;
  while(lo<hi){const m=(lo+hi+1)>>1;if(ch[m].offsetTop<=y)lo=m;else hi=m-1}
  const n=lo+1;if(n!==R.page){const prev=R.page;R.page=n;setPageUI();onPageChanged(n,prev)}})},{passive:true});
