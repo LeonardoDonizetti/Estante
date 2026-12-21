@@ -93,16 +93,36 @@ document.addEventListener('drop',async e=>{e.preventDefault();for(const f of e.d
 async function thumb(doc){const p=await doc.getPage(1);const v=p.getViewport({scale:1});const vp=p.getViewport({scale:240/v.width});const c=document.createElement('canvas');c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await p.render({canvasContext:x,viewport:vp}).promise;return c.toDataURL('image/jpeg',.72)}
 async function addFile(f){
  if(!window.pdfjsLib){toast('O leitor de PDF não carregou');return}
- toast(`Preparando “${f.name}”…`,60000);
+ const mb=(f.size/1048576).toFixed(0);
+ toast(`Salvando “${f.name}”${f.size>20e6?` (${mb} MB)`:''}…`,120000);
+ const id=uid();let saved=false;
  try{
-  const buf=await f.arrayBuffer();
-  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0)),...DOCOPT}).promise;
-  const id=uid();
-  const b={id,title:f.name.replace(/\.pdf$/i,'').replace(/_+/g,' ').trim()||'Sem título',file:f.name,pages:doc.numPages,page:1,bookmarks:[],notes:[],status:'quero',readMs:0,turns:0,cover:await thumb(doc).catch(()=>''),added:Date.now(),size:f.size};
-  await idb.putFile(id,new Blob([buf],{type:'application/pdf'}));
-  S.books.set(id,b);R.cache.set(id,doc);persist(b);renderLib();toast(`“${b.title}” adicionado`);
-  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
- }catch(e){console.error(e);toast(e&&e.name==='QuotaExceededError'?'Sem espaço no aparelho para esse PDF':'Não consegui abrir esse PDF',4000)}
+  // 1) guarda o arquivo primeiro, direto do disco, sem copiar para a memória
+  await idb.putFile(id,f);
+  const back=await idb.file(id);
+  if(!back||back.size!==f.size)throw Object.assign(new Error('verificação'),{name:'VerifyError'});
+  saved=true;
+  // 2) depois lê o livro (páginas e capa); se isso falhar, o arquivo continua salvo
+  const b={id,title:f.name.replace(/\.pdf$/i,'').replace(/_+/g,' ').trim()||'Sem título',file:f.name,pages:0,page:1,bookmarks:[],notes:[],status:'quero',readMs:0,turns:0,cover:'',added:Date.now(),size:f.size};
+  try{
+   const doc=await pdfjsLib.getDocument({data:new Uint8Array(await back.arrayBuffer()),...DOCOPT}).promise;
+   b.pages=doc.numPages;b.cover=await thumb(doc).catch(()=>'');R.cache.set(id,doc);
+  }catch(e){console.error(e);await idb.delFile(id).catch(()=>{});toast('Esse arquivo não parece ser um PDF válido (ou está protegido por senha).',5000);return}
+  b.updatedAt=Date.now();await idb.put(b);
+  S.books.set(id,b);renderLib();toast(`“${b.title}” salvo na estante`);
+  askPersist();
+ }catch(e){
+  console.error(e);if(saved)await idb.delFile(id).catch(()=>{});
+  const full=e&&(e.name==='QuotaExceededError'||/quota/i.test(e.message||''));
+  toast(full?'Sem espaço no aparelho para esse PDF. Libere espaço e tente de novo.':e&&e.name==='NotReadableError'?'O celular não deixou ler esse arquivo. Se ele está no Drive, baixe para o aparelho antes.':'Não consegui salvar esse PDF ('+(e&&e.name||'erro')+').',6000);
+ }
+}
+// pede ao navegador para não apagar os livros quando faltar espaço
+async function askPersist(){try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch{}updStorage()}
+async function updStorage(){
+ const el=$('storeInfo');if(!el||!navigator.storage||!navigator.storage.estimate)return;
+ try{const e=await navigator.storage.estimate(),p=await navigator.storage.persisted();
+  el.textContent=`Usando ${(e.usage/1048576).toFixed(0)} MB neste aparelho · ${S.books.size} livro${S.books.size===1?'':'s'} · ${p?'protegido contra limpeza automática':'NÃO protegido: o Android pode apagar se faltar espaço. Instale o app para proteger.'}`}catch{}
 }
 // abrir PDF pelo "Abrir com" (PC) quando instalado
 if('launchQueue' in window)launchQueue.setConsumer(async p=>{for(const h of p.files||[]){const f=await h.getFile();await addFile(f)}});
@@ -115,7 +135,7 @@ const pace=b=>(b.turns||0)>=3?Math.min(600000,Math.max(8000,(b.readMs||0)/b.turn
 function eta(b,toPage){const p=pace(b);if(!p)return'';const left=(toPage||b.pages)-(b.page||1);return left>0?fmtDur(left*p):''}
 async function openBook(id,atPage){
  const b=S.books.get(id);if(!b)return;
- R.book=b;R.page=Math.min(Math.max(1,atPage||b.page||1),b.pages||1);R.zoom=1;R.toc=null;R.text=new Map();R.lastAct=Date.now();
+ R.book=b;R.page=Math.max(1,atPage||b.page||1);R.zoom=1;R.toc=null;R.text=new Map();R.lastAct=Date.now();
  applyTheme();$('reader').classList.remove('hide','full');document.body.style.overflow='hidden';
  $('rtitle').textContent=b.title;cv.classList.add('hide');list.classList.add('hide');msg('Abrindo…');
  history.pushState({r:1},'','#ler');
@@ -125,7 +145,7 @@ async function openBook(id,atPage){
    doc=await pdfjsLib.getDocument({data:new Uint8Array(await blob.arrayBuffer()),...DOCOPT}).promise;
    R.cache.set(id,doc);if(R.cache.size>3){const k=R.cache.keys().next().value;if(k!==id){R.cache.get(k).destroy?.();R.cache.delete(k)}}}
   if(R.book!==b)return;
-  R.doc=doc;b.pages=doc.numPages;
+  R.doc=doc;b.pages=doc.numPages;R.page=Math.min(R.page,doc.numPages);
   const p1=await doc.getPage(1);const v=p1.getViewport({scale:1});R.ratio=v.height/v.width;
   $('rng').max=doc.numPages;msg('');
   if(!b.status||b.status==='quero')b.status='lendo';
@@ -455,7 +475,7 @@ function renderPanel(){
  }
  if(tab==='opts'){
   seg('segMode',P.mode);seg('segTheme',P.theme);seg('segStatus',b.status||'quero');
-  $('optTap').checked=P.tap;$('optAwake').checked=P.awake;$('rate').value=String(P.rate);updVoiceUI();
+  $('optTap').checked=P.tap;$('optAwake').checked=P.awake;$('rate').value=String(P.rate);updVoiceUI();updStorage();
   if(document.activeElement!==$('ren'))$('ren').value=b.title;
   $('where').textContent=`Arquivo: ${b.file||b.title}${b.size?' · '+(b.size/1048576).toFixed(1).replace('.',',')+' MB':''} · tempo lido: ${fmtDur(b.readMs||0)}.`;
  }
@@ -542,7 +562,7 @@ addEventListener('appinstalled',()=>$('inst').classList.add('hide'));
 if('serviceWorker' in navigator&&location.protocol!=='file:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 /* ---------- início ---------- */
-idb.all().then(list=>{for(const b of list)S.books.set(b.id,b);renderLib()}).catch(()=>{renderLib();toast('Este navegador não deixa salvar livros (modo anônimo?)',5000)});
+idb.all().then(list=>{for(const b of list)S.books.set(b.id,b);renderLib();if(list.length)askPersist()}).catch(()=>{renderLib();toast('Este navegador não deixa salvar livros (modo anônimo?)',5000)});
 if(!window.pdfjsLib)toast('Não consegui carregar o leitor de PDF.',5000);
 piperCheck();
 if(location.hash)history.replaceState(null,'',location.pathname+location.search);

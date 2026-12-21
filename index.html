@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Estante">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -260,6 +261,8 @@ ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
    <div class="opt"><span>Status</span><div class="seg" id="segStatus"><button data-v="quero">Quero ler</button><button data-v="lendo">Lendo</button><button data-v="lido">Lido</button></div></div>
    <label class="tl">Título <input class="f" id="ren" style="width:100%;height:44px"></label>
    <p class="empty" id="where" style="margin:0;font-size:14px"></p>
+   <h3>Armazenamento</h3>
+   <p class="empty" id="storeInfo" style="margin:0;font-size:14px"></p>
    <h3>Backup</h3>
    <button class="ghost" id="exp">Exportar backup</button>
    <p class="empty" style="margin:-6px 0 0;font-size:13px">Salva notas, marcadores e progresso num arquivo, para levar a outro aparelho.</p>

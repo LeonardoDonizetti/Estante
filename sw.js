@@ -1,5 +1,5 @@
 // Guarda os arquivos do app para funcionar offline.
-const CACHE = 'estante-v7';
+const CACHE = 'estante-v8';
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'lib/pdf.min.js', 'lib/pdf.worker.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 
