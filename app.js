@@ -10,13 +10,14 @@ const fmtDur=ms=>{const m=Math.round(ms/60000);if(m<1)return'menos de 1 min';if(
 let toastT;
 function toast(m,ms=2600){const t=$('toast');t.textContent=m;t.classList.remove('hide');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.add('hide'),ms)}
 // diálogo: confirmar ou pedir um valor
-function ask(title,text,{yes='OK',danger=false,input=null}={}){return new Promise(r=>{
+function ask(title,text,{yes='OK',danger=false,input=null,textarea=null}={}){return new Promise(r=>{
+ const TA=$('dlgTA');TA.classList.toggle('hide',textarea===null);if(textarea!==null)TA.value=textarea;
  $('dlgT').textContent=title;$('dlgP').textContent=text||'';$('dlgY').textContent=yes;
  $('dlgY').style.background=danger?'#c2253c':'';$('dlgY').style.color=danger?'#fff':'';
  const I=$('dlgI');I.classList.toggle('hide',input===null);if(input!==null)I.value=input;
- $('dlg').classList.remove('hide');(input!==null?I:$('dlgN')).focus();if(input!==null)I.select();
+ $('dlg').classList.remove('hide');(textarea!==null?TA:input!==null?I:$('dlgN')).focus();if(input!==null)I.select();
  const done=v=>{$('dlg').classList.add('hide');$('dlgF').onsubmit=$('dlgN').onclick=null;r(v)};
- $('dlgF').onsubmit=e=>{e.preventDefault();done(input!==null?I.value:true)};$('dlgN').onclick=()=>done(input!==null?null:false);
+ $('dlgF').onsubmit=e=>{e.preventDefault();done(textarea!==null?TA.value:input!==null?I.value:true)};$('dlgN').onclick=()=>done(input!==null||textarea!==null?null:false);
 })}
 
 if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';
@@ -137,7 +138,7 @@ async function openBook(id,atPage){
  const b=S.books.get(id);if(!b)return;
  R.book=b;R.page=Math.max(1,atPage||b.page||1);R.zoom=1;R.toc=null;R.text=new Map();R.lastAct=Date.now();
  applyTheme();$('reader').classList.remove('hide','full');document.body.style.overflow='hidden';
- $('rtitle').textContent=b.title;cv.classList.add('hide');list.classList.add('hide');msg('Abrindo…');
+ $('rtitle').textContent=b.title;$('pw').classList.add('hide');TC.clear();list.classList.add('hide');msg('Abrindo…');
  history.pushState({r:1},'','#ler');
  try{
   let doc=R.cache.get(id);
@@ -156,7 +157,7 @@ async function openBook(id,atPage){
 function msg(t){$('rmsg').textContent=t;$('rmsg').classList.toggle('hide',!t)}
 function flush(){if(!R.book)return;clearTimeout(R.saveT);R.saveT=null;persist(R.book);saveStats()}
 function closeReader(fromPop){
- if(!R.book)return;stopTTS();flush();wake(false);
+ if(!R.book)return;hideBar();stopTTS();flush();wake(false);
  $('reader').classList.add('hide');$('panel').classList.add('hide');document.body.style.overflow='';R.book=null;R.doc=null;list.innerHTML='';renderLib();
  if(!fromPop&&location.hash==='#ler')history.back();
 }
@@ -179,8 +180,8 @@ async function wake(on){try{if(on&&P.awake&&'wakeLock' in navigator&&!document.h
 
 function setupView(){
  if(!R.doc)return;
- if(P.mode==='scroll'){cv.classList.add('hide');list.classList.remove('hide');buildList()}
- else{list.classList.add('hide');list.innerHTML='';cv.classList.remove('hide');draw()}
+ if(P.mode==='scroll'){$('pw').classList.add('hide');list.classList.remove('hide');buildList()}
+ else{list.classList.add('hide');list.innerHTML='';$('pw').classList.remove('hide');draw()}
 }
 function setPageUI(){
  const n=R.page;$('rng').value=n;$('pg').textContent=`${n} / ${N()}`;$('ppg').textContent=n;
@@ -222,6 +223,7 @@ async function draw(){
  try{await task.promise}catch(e){if(e&&e.name==='RenderingCancelledException')return;console.error(e);if(n===R.page)pageErr(n);return}
  if(n!==R.page||P.mode!=='page')return;
  cv.width=off.width;cv.height=off.height;cv.style.width=Math.floor(vp.width)+'px';cv.style.height=Math.floor(vp.height)+'px';cv.getContext('2d').drawImage(off,0,0);
+ drawHL($('pw'),n);textLayer($('pw'),p,vp,n);
  off.width=off.height=0;
 }
 function pageErr(n){toast(`Não consegui desenhar a página ${n}. Tente diminuir o zoom.`,3500)}
@@ -231,7 +233,7 @@ const RS={busy:false,gen:0};
 function colW(){return Math.floor(Math.min(stage.clientWidth-16,900)*R.zoom)}
 function buildList(){
  const w=colW();R.colW=w;RS.gen++;
- list.innerHTML=Array.from({length:N()},(_,i)=>`<div class="pgc" data-n="${i+1}" style="width:${w}px;height:${Math.round(w*R.ratio)}px"></div>`).join('');
+ list.innerHTML=Array.from({length:N()},(_,i)=>`<div class="pgc pgw" data-n="${i+1}" style="width:${w}px;height:${Math.round(w*R.ratio)}px"></div>`).join('');
  const el=list.children[R.page-1];if(el){R.lockScroll=true;stage.scrollTop=el.offsetTop-12;requestAnimationFrame(()=>{R.lockScroll=false;pump()})}
 }
 function visRange(){
@@ -262,7 +264,8 @@ async function renderPgc(el){
   await p.render({canvasContext:c.getContext('2d'),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null}).promise;
   if(doc!==R.doc||gen!==RS.gen||!el.isConnected)return;
   const h=Math.round(vp.height),old=el.offsetHeight;
-  el.style.height=h+'px';el.replaceChildren(c);el.dataset.r='1';el.dataset.fail='';
+  el.style.height=h+'px';const hl=document.createElement('div');hl.className='hl';const tl=document.createElement('div');tl.className='textLayer';
+  el.replaceChildren(c,hl,tl);el.dataset.r='1';el.dataset.fail='';drawHL(el,n);textLayer(el,p,vp,n);
   if(h!==old&&el.offsetTop<stage.scrollTop)stage.scrollTop+=h-old; // mantém a posição se a página acima mudou de altura
   return true;
  }catch(e){console.error('página',n,e);return false}
@@ -290,13 +293,96 @@ document.addEventListener('keydown',e=>{
 /* gestos: deslizar, tocar nas bordas, tocar no meio = tela cheia */
 let tx0=null,ty0=0,tt0=0,swiped=false;
 stage.addEventListener('touchstart',e=>{swiped=false;if(e.touches.length===1){tx0=e.touches[0].clientX;ty0=e.touches[0].clientY;tt0=Date.now()}else tx0=null},{passive:true});
-stage.addEventListener('touchend',e=>{if(tx0===null||P.mode!=='page'||R.zoom>1.01||(window.visualViewport&&visualViewport.scale>1.05))return;const t=e.changedTouches[0],dx=t.clientX-tx0,dy=t.clientY-ty0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){swiped=true;go(R.page+(dx<0?1:-1))}tx0=null});
+stage.addEventListener('touchend',e=>{if(hasSel())return;if(tx0===null||P.mode!=='page'||R.zoom>1.01||(window.visualViewport&&visualViewport.scale>1.05))return;const t=e.changedTouches[0],dx=t.clientX-tx0,dy=t.clientY-ty0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){swiped=true;go(R.page+(dx<0?1:-1))}tx0=null});
 stage.addEventListener('click',e=>{
- if(swiped||!R.doc)return;const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
+ if(swiped||!R.doc||hasSel()||!$('selbar').classList.contains('hide')&&SEL)return;
+ const h=hitHL(e);if(h){EDIT=h;SEL=null;showBar();return}
+ if(!$('selbar').classList.contains('hide')){hideBar();return}
+ const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
  if(P.mode==='page'&&P.tap&&R.zoom<=1.01&&x<.25)go(R.page-1);
  else if(P.mode==='page'&&P.tap&&R.zoom<=1.01&&x>.75)go(R.page+1);
  else if(x>=.25&&x<=.75){$('reader').classList.toggle('full');lastW=0}
 });
+
+
+/* ---------- grifos e anotações no texto ---------- */
+// Cada grifo: {id,page,rects:[[x,y,w,h] em fração da página],text,color,note,at}
+const HLC={y:'amarelo',g:'verde',b:'azul',p:'rosa'};
+const TC=new Map(); // conteúdo de texto por página (para a camada de seleção)
+async function textLayer(box,page,vp,n){
+ const tl=box.querySelector('.textLayer');if(!tl)return;
+ tl.replaceChildren();tl.style.setProperty('--scale-factor',vp.scale);
+ try{let tc=TC.get(n);if(!tc){tc=await page.getTextContent();TC.set(n,tc);if(TC.size>40)TC.delete(TC.keys().next().value)}
+  if(!box.isConnected)return;
+  await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vp,textDivs:[]}).promise;
+  const end=document.createElement('div');end.className='endOfContent';tl.append(end);
+ }catch(e){console.warn('camada de texto',n,e)}
+}
+function drawHL(box,n){
+ const hl=box&&box.querySelector('.hl');if(!hl||!R.book)return;
+ hl.innerHTML=(R.book.highlights||[]).filter(h=>h.page===n).map(h=>h.rects.map(r=>`<i class="c-${esc(h.color)}" style="left:${r[0]*100}%;top:${r[1]*100}%;width:${r[2]*100}%;height:${r[3]*100}%"></i>`).join('')).join('');
+}
+const boxOf=n=>P.mode==='page'?(R.page===n?$('pw'):null):list.children[n-1];
+const refreshHL=n=>drawHL(boxOf(n),n);
+// junta os retângulos de uma seleção, linha por linha
+function mergeRects(rs){
+ rs.sort((a,b)=>a[1]-b[1]||a[0]-b[0]);const out=[];
+ for(const r of rs){const l=out[out.length-1];
+  if(l&&Math.abs((l[1]+l[3]/2)-(r[1]+r[3]/2))<Math.min(l[3],r[3])*.5&&r[0]<=l[0]+l[2]+.02){const x=Math.min(l[0],r[0]),y=Math.min(l[1],r[1]),x2=Math.max(l[0]+l[2],r[0]+r[2]),y2=Math.max(l[1]+l[3],r[1]+r[3]);l[0]=x;l[1]=y;l[2]=x2-x;l[3]=y2-y}
+  else out.push([...r])}
+ return out.map(r=>r.map(v=>Math.round(v*1e4)/1e4));
+}
+let SEL=null,EDIT=null,selT=0;
+function readSelection(){
+ const s=getSelection();if(!R.book||!s||s.isCollapsed||!s.rangeCount)return null;
+ const rg=s.getRangeAt(0);const node=rg.startContainer.nodeType===1?rg.startContainer:rg.startContainer.parentElement;
+ const box=node&&node.closest('.pgw');if(!box||!box.contains(rg.commonAncestorContainer.nodeType===1?rg.commonAncestorContainer:rg.commonAncestorContainer.parentElement)&&P.mode==='page')return null;
+ const n=box.id==='pw'?R.page:+box.dataset.n;const B=box.getBoundingClientRect();
+ const rects=[];for(const r of rg.getClientRects()){if(r.width<1||r.height<1)continue;
+  const x=Math.max(r.left,B.left),y=Math.max(r.top,B.top),x2=Math.min(r.right,B.right),y2=Math.min(r.bottom,B.bottom);if(x2<=x||y2<=y)continue;
+  rects.push([(x-B.left)/B.width,(y-B.top)/B.height,(x2-x)/B.width,(y2-y)/B.height])}
+ const text=s.toString().replace(/\s+/g,' ').trim();
+ return text&&rects.length?{page:n,rects:mergeRects(rects),text}:null;
+}
+document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(()=>{
+ if(!R.book)return;const sel=readSelection();
+ if(sel){SEL=sel;EDIT=null;showBar()}else if(!EDIT&&!document.activeElement.closest?.('#selbar'))hideBar();
+},220)});
+function showBar(){
+ const bar=$('selbar');bar.classList.remove('hide');
+ $('sbDel').classList.toggle('hide',!EDIT);$('sbNote').textContent=EDIT&&EDIT.note?'Editar nota':'Anotar';
+ bar.querySelectorAll('.sw').forEach(b=>b.classList.toggle('on',!!EDIT&&b.dataset.c===EDIT.color));
+}
+function hideBar(){$('selbar').classList.add('hide');SEL=null;EDIT=null}
+function clearSel(){try{getSelection().removeAllRanges()}catch{}}
+// os botões não roubam a seleção
+$('selbar').addEventListener('pointerdown',e=>e.preventDefault());
+$('selbar').addEventListener('mousedown',e=>e.preventDefault());
+function addHL(color){
+ const b=R.book;if(!b||!SEL)return null;b.highlights=b.highlights||[];
+ const h={id:uid(),page:SEL.page,rects:SEL.rects,text:SEL.text.slice(0,2000),color,note:'',at:Date.now()};
+ b.highlights.push(h);persist(b);refreshHL(h.page);clearSel();return h;
+}
+$('selbar').addEventListener('click',async e=>{
+ const t=e.target.closest('button');if(!t||!R.book)return;const b=R.book;
+ if(t.dataset.c){
+  if(EDIT){EDIT.color=t.dataset.c;persist(b);refreshHL(EDIT.page);hideBar();toast('Cor do grifo alterada')}
+  else if(SEL){addHL(t.dataset.c);hideBar();toast(`Grifado em ${HLC[t.dataset.c]}`)}
+ }else if(t.id==='sbNote'){
+  const h=EDIT||addHL('y');if(!h)return;hideBar();
+  const v=await ask('Anotação',`“${h.text.length>140?h.text.slice(0,140)+'…':h.text}”`,{textarea:h.note||'',yes:'Salvar'});
+  if(v!==null){h.note=v.trim();h.edited=Date.now();persist(b);renderPanel();toast(h.note?'Anotação salva':'Grifo salvo')}
+ }else if(t.id==='sbCopy'){const txt=(EDIT||SEL||{}).text;if(txt)copy(txt);clearSel();hideBar()}
+ else if(t.id==='sbDel'&&EDIT){const h=EDIT;b.highlights=b.highlights.filter(x=>x.id!==h.id);persist(b);refreshHL(h.page);hideBar();renderPanel();toast('Grifo apagado')}
+ else if(t.id==='sbX'){clearSel();hideBar()}
+});
+// tocar num grifo abre as opções dele
+function hitHL(e){
+ const box=e.target.closest&&e.target.closest('.pgw');if(!box||!R.book)return null;
+ const n=box.id==='pw'?R.page:+box.dataset.n,B=box.getBoundingClientRect(),x=(e.clientX-B.left)/B.width,y=(e.clientY-B.top)/B.height;
+ return(R.book.highlights||[]).find(h=>h.page===n&&h.rects.some(r=>x>=r[0]-.005&&x<=r[0]+r[2]+.005&&y>=r[1]-.005&&y<=r[1]+r[3]+.005))||null;
+}
+const hasSel=()=>{const s=getSelection();return s&&!s.isCollapsed};
 
 /* ---------- texto da página (busca e voz) ---------- */
 async function pageText(n){
@@ -465,9 +551,9 @@ function renderPanel(){
    $('toclist').innerHTML=toc.map((t,i)=>`<li><button class="d${t.d}${i===cur?' cur':''}" ${t.p?`data-go="${t.p}"`:'disabled'}>${esc(t.t)}<span>${t.p||''}</span></button></li>`).join('')}
  }
  if(tab==='notes'){
-  $('nhint').textContent=editing?'Editando nota':`Vai para a página ${R.page}`;$('ncancel').classList.toggle('hide',!editing);
-  const ns=[...(b.notes||[])].sort((a,c)=>a.page-c.page||a.at-c.at);$('ncopy').classList.toggle('hide',!ns.length);
-  $('nlist').innerHTML=ns.length?ns.map(n=>`<li><div class="row" style="margin:0"><span><button class="pgb" data-go="${n.page}">pág. ${n.page}</button><small>${dt(n.at)}</small></span><span class="acts"><button data-ed="${esc(n.id)}">Editar</button><button data-rm="${esc(n.id)}">Apagar</button></span></div><p>${esc(n.text)}</p></li>`).join(''):'<li class="empty" style="border:0;background:none;padding:0">Nenhuma anotação ainda.</li>';
+  $('nhint').textContent=editing?'Editando nota':`Nota da página ${R.page}`;$('ncancel').classList.toggle('hide',!editing);
+  const items=allNotes(b);$('ncopy').classList.toggle('hide',!items.length);
+  $('nlist').innerHTML=items.length?items.map(itemHTML).join(''):'<li class="empty" style="border:0;background:none;padding:0">Nada ainda. Para grifar, segure o dedo sobre uma palavra do texto, arraste para escolher o trecho e toque numa cor.</li>';
  }
  if(tab==='marks'){
   const ms=b.bookmarks||[];
@@ -486,7 +572,16 @@ $('panel').addEventListener('click',e=>{
  else if(t.dataset.rm){ask('Apagar anotação?','Essa nota será removida.',{yes:'Apagar',danger:true}).then(ok=>{if(!ok)return;b.notes=b.notes.filter(n=>n.id!==t.dataset.rm);persist(b);renderPanel()})}
  else if(t.dataset.ed){const n=b.notes.find(n=>n.id===t.dataset.ed);if(n){editing=n.id;$('ntxt').value=n.text;$('ntxt').focus();renderPanel()}}
  else if(t.dataset.um){b.bookmarks=b.bookmarks.filter(m=>m.page!==+t.dataset.um);persist(b);syncMark();renderPanel()}
+ else if(t.dataset.hed){const h=(b.highlights||[]).find(x=>x.id===t.dataset.hed);if(h)ask('Anotação',`“${h.text.length>140?h.text.slice(0,140)+'…':h.text}”`,{textarea:h.note||'',yes:'Salvar'}).then(v=>{if(v===null)return;h.note=v.trim();persist(b);renderPanel()})}
+ else if(t.dataset.hrm){ask('Apagar grifo?','O trecho deixa de ficar marcado.',{yes:'Apagar',danger:true}).then(ok=>{if(!ok)return;const h=b.highlights.find(x=>x.id===t.dataset.hrm);b.highlights=b.highlights.filter(x=>x.id!==t.dataset.hrm);persist(b);if(h)refreshHL(h.page);renderPanel()})}
 });
+// notas da página + grifos, em ordem de página
+function allNotes(b){return[...(b.notes||[]).map(n=>({...n,k:'n'})),...(b.highlights||[]).map(h=>({...h,k:'h'}))].sort((a,c)=>a.page-c.page||(a.rects&&c.rects?a.rects[0][1]-c.rects[0][1]:0)||a.at-c.at)}
+function itemHTML(n){
+ const head=`<div class="row" style="margin:0"><span><button class="pgb" data-go="${n.page}">pág. ${n.page}</button><small>${dt(n.at)}</small></span><span class="acts">`;
+ if(n.k==='h')return`<li>${head}<button data-hed="${esc(n.id)}">${n.note?'Editar nota':'Anotar'}</button><button data-hrm="${esc(n.id)}">Apagar</button></span></div><p class="quote c-${esc(n.color)}">${esc(n.text)}</p>${n.note?`<p>${esc(n.note)}</p>`:''}</li>`;
+ return`<li>${head}<button data-ed="${esc(n.id)}">Editar</button><button data-rm="${esc(n.id)}">Apagar</button></span></div><p>${esc(n.text)}</p></li>`;
+}
 $('nsave').onclick=()=>{
  const b=R.book,txt=$('ntxt').value.trim();if(!b||!txt)return;b.notes=b.notes||[];
  if(editing){const n=b.notes.find(n=>n.id===editing);if(n){n.text=txt;n.edited=Date.now()}editing=null}
@@ -494,7 +589,7 @@ $('nsave').onclick=()=>{
  $('ntxt').value='';persist(b);renderPanel();toast('Nota salva');
 };
 $('ncancel').onclick=()=>{editing=null;$('ntxt').value='';renderPanel()};
-const notesMd=b=>`## ${b.title}\n\n`+[...(b.notes||[])].sort((a,c)=>a.page-c.page).map(n=>`- **p. ${n.page}** — ${n.text}`).join('\n');
+const notesMd=b=>`## ${b.title}\n\n`+allNotes(b).map(n=>n.k==='h'?`- **p. ${n.page}** — “${n.text}”${n.note?`\n  ${n.note}`:''}`:`- **p. ${n.page}** — ${n.text}`).join('\n');
 async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copiado')}catch{toast('Não consegui copiar')}}
 $('ncopy').onclick=()=>copy(notesMd(R.book));
 
@@ -517,15 +612,15 @@ $('del').onclick=async()=>{
 /* ---------- caderno (todas as notas) ---------- */
 function renderNb(){
  const q=norm($('nbq').value.trim());
- const books=[...S.books.values()].filter(b=>(b.notes||[]).length).sort((a,b)=>a.title.localeCompare(b.title,'pt-BR'));
- const html=books.map(b=>{const ns=[...b.notes].filter(n=>!q||norm(n.text).includes(q)||norm(b.title).includes(q)).sort((a,c)=>a.page-c.page);
-  return ns.length?`<h3>${esc(b.title)}</h3><ul class="list" style="margin-top:6px">${ns.map(n=>`<li><button class="pgb" data-b="${esc(b.id)}" data-p="${n.page}">pág. ${n.page}</button><small style="color:var(--mut)">${dt(n.at)}</small><p>${esc(n.text)}</p></li>`).join('')}</ul>`:''}).join('');
- $('nbList').innerHTML=html||`<p class="empty" style="margin-top:20px">${books.length?'Nenhuma nota com esse termo.':'Você ainda não fez anotações. Abra um livro, toque no menu ≡ e vá em “Notas”.'}</p>`;
+ const books=[...S.books.values()].filter(b=>allNotes(b).length).sort((a,b)=>a.title.localeCompare(b.title,'pt-BR'));
+ const html=books.map(b=>{const ns=allNotes(b).filter(n=>!q||norm(n.text+' '+(n.note||'')).includes(q)||norm(b.title).includes(q));
+  return ns.length?`<h3>${esc(b.title)}</h3><ul class="list" style="margin-top:6px">${ns.map(n=>`<li><button class="pgb" data-b="${esc(b.id)}" data-p="${n.page}">pág. ${n.page}</button><small style="color:var(--mut)">${dt(n.at)}</small>${n.k==='h'?`<p class="quote c-${esc(n.color)}">${esc(n.text)}</p>${n.note?`<p>${esc(n.note)}</p>`:''}`:`<p>${esc(n.text)}</p>`}</li>`).join('')}</ul>`:''}).join('');
+ $('nbList').innerHTML=html||`<p class="empty" style="margin-top:20px">${books.length?'Nada com esse termo.':'Você ainda não grifou nem anotou nada. Abra um livro e segure o dedo sobre o texto para grifar.'}</p>`;
 }
 $('nbBtn').onclick=()=>{$('nb').classList.remove('hide');document.body.style.overflow='hidden';history.pushState({nb:1},'','#caderno');renderNb()};
 const closeNb=()=>{$('nb').classList.add('hide');document.body.style.overflow='';if(location.hash==='#caderno')history.back()};
 $('nbClose').onclick=closeNb;$('nbq').oninput=renderNb;
-$('nbCopy').onclick=()=>copy([...S.books.values()].filter(b=>(b.notes||[]).length).map(notesMd).join('\n\n'));
+$('nbCopy').onclick=()=>copy([...S.books.values()].filter(b=>allNotes(b).length).map(notesMd).join('\n\n'));
 $('nbList').onclick=e=>{const t=e.target.closest('[data-b]');if(!t)return;$('nb').classList.add('hide');history.replaceState(null,'',location.pathname);openBook(t.dataset.b,+t.dataset.p)};
 
 /* ---------- backup ---------- */
@@ -544,6 +639,7 @@ $('impf').onchange=async e=>{
    const cur=[...S.books.values()].find(b=>b.id===inc.id||(b.file&&b.file===inc.file&&b.pages===inc.pages));if(!cur)continue;
    cur.page=Math.max(1,Math.min(cur.pages,+inc.page||1));
    const ids=new Set((cur.notes||[]).map(x=>x.id));cur.notes=[...(cur.notes||[]),...(inc.notes||[]).filter(x=>x&&!ids.has(x.id))];
+   const hids=new Set((cur.highlights||[]).map(x=>x.id));cur.highlights=[...(cur.highlights||[]),...(inc.highlights||[]).filter(x=>x&&Array.isArray(x.rects)&&!hids.has(x.id))];
    const pgs=new Set((cur.bookmarks||[]).map(x=>x.page));cur.bookmarks=[...(cur.bookmarks||[]),...(inc.bookmarks||[]).filter(x=>x&&!pgs.has(x.page))].sort((a,c)=>a.page-c.page);
    for(const k of ['title','status'])if(inc[k])cur[k]=String(inc[k]);
    cur.readMs=Math.max(cur.readMs||0,+inc.readMs||0);cur.turns=Math.max(cur.turns||0,+inc.turns||0);

@@ -130,6 +130,7 @@ main{padding:26px 16px 60px}
 #reader{position:fixed;inset:0;z-index:20;background:#e9e5e6;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:var(--ink)}
 #reader.t-sepia{background:#e6dbc4}#reader.t-noite{background:#0b0909}
 #reader.t-noite #stage canvas{filter:invert(.9) hue-rotate(180deg)}
+#reader.full #selbar{bottom:calc(10px + env(safe-area-inset-bottom))}
 #reader.t-sepia #stage canvas{filter:sepia(.45) saturate(1.15) brightness(.96)}
 #reader.full .rbar,#reader.full .bot{display:none}
 .rbar{display:flex;align-items:center;gap:2px;padding:6px 6px;padding-top:max(6px,env(safe-area-inset-top));background:var(--wine);color:#fbeff1}
@@ -138,10 +139,24 @@ main{padding:26px 16px 60px}
 #tts.on{background:var(--gold);color:#241006}
 .aa{font:700 17px Georgia,serif}
 #stage{overflow:auto;padding:12px 8px;touch-action:pan-x pan-y pinch-zoom;position:relative;overscroll-behavior:contain}
-#cv{background:#fff;box-shadow:0 4px 20px #0003;border-radius:2px;display:block;margin:0 auto}
+#pw{position:relative;margin:0 auto;width:max-content;background:#fff;box-shadow:0 4px 20px #0003}
+#cv{display:block}
+/* camada de texto do PDF.js (invisível, só para selecionar) */
+.textLayer{position:absolute;text-align:initial;inset:0;overflow:hidden;line-height:1;-webkit-text-size-adjust:none;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;z-index:2}
+.textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+.textLayer span.markedContent{top:0;height:0}
+.textLayer ::selection{background:rgba(30,110,255,.32)}
+.textLayer br::selection{background:transparent}
+.textLayer .endOfContent{display:block;position:absolute;inset:100% 0 0;z-index:-1;cursor:default;user-select:none}
+.textLayer.selecting .endOfContent{top:0}
+/* grifos */
+.hl{position:absolute;inset:0;z-index:1;pointer-events:none;mix-blend-mode:multiply}
+.hl i{position:absolute;border-radius:2px}
+#reader.t-noite .hl{mix-blend-mode:normal;opacity:.4}
+.c-y{background:#ffe14d}.c-g{background:#8ee58e}.c-b{background:#8cc8ff}.c-p{background:#ffa3c8}
 #list{display:flex;flex-direction:column;align-items:center;gap:10px}
 .pgc{background:#fff;box-shadow:0 4px 20px #0002;position:relative;flex:none;max-width:none}
-.pgc canvas{display:block;width:100%;height:100%}
+.pgc>canvas{display:block;width:100%;height:100%}
 .pgc:empty::before{content:"Carregando…";position:absolute;inset:0;display:grid;place-items:center;color:#aaa;font-size:14px}
 .pgc::after{content:attr(data-n);position:absolute;inset:auto 0 -2px auto;font-size:11px;color:#999;padding:2px 6px}
 #rmsg{color:#6d6265;margin:40px auto;text-align:center;padding:20px}
@@ -160,7 +175,7 @@ main{padding:26px 16px 60px}
   <button class="ic" id="bm" aria-label="Marcar esta página"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></svg></button>
   <button class="ic" id="pnl" aria-label="Sumário, busca e notas"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
  </div>
- <div id="stage"><canvas id="cv"></canvas><div id="list" class="hide"></div><p id="rmsg" class="hide"></p></div>
+ <div id="stage"><div id="pw" class="pgw"><canvas id="cv"></canvas><div class="hl"></div><div class="textLayer"></div></div><div id="list" class="hide"></div><p id="rmsg" class="hide"></p></div>
  <div class="bot">
   <div id="eta"></div>
   <div class="brow">
@@ -219,7 +234,7 @@ ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
  <div class="tabs" role="tablist">
   <button role="tab" data-t="toc" aria-selected="true">Sumário</button>
   <button role="tab" data-t="find" aria-selected="false">Buscar</button>
-  <button role="tab" data-t="notes" aria-selected="false">Notas</button>
+  <button role="tab" data-t="notes" aria-selected="false">Notas e grifos</button>
   <button role="tab" data-t="marks" aria-selected="false">Marcadores</button>
   <button role="tab" data-t="opts" aria-selected="false">Ajustes</button>
  </div>
@@ -230,7 +245,7 @@ ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
    <div id="sstat"></div><ul class="list" id="sres"></ul>
   </div>
   <div id="t-notes" class="hide">
-   <div class="note"><textarea id="ntxt" placeholder="Escreva uma anotação sobre esta página…"></textarea>
+   <div class="note"><textarea id="ntxt" placeholder="Nota sobre a página inteira… (para grifar, segure o dedo sobre o texto)"></textarea>
     <div class="row"><small id="nhint"></small><span><button class="ghost hide" id="ncancel">Cancelar</button> <button class="btn" id="nsave">Salvar nota</button></span></div></div>
    <ul class="list" id="nlist"></ul>
    <button class="ghost hide" id="ncopy" style="margin-top:14px;width:100%">Copiar todas as notas deste livro</button>
@@ -294,7 +309,23 @@ ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
 #dlgI{width:100%;margin-top:8px}
 #toast{position:fixed;z-index:60;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
 </style>
-<div id="dlg" class="hide" role="dialog" aria-modal="true"><form id="dlgF"><h3 id="dlgT"></h3><p id="dlgP" class="empty" style="margin:0"></p><input class="f hide" id="dlgI" inputmode="numeric"><div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="ghost" id="dlgN">Cancelar</button><button class="btn" id="dlgY">OK</button></div></form></div>
+<div id="dlg" class="hide" role="dialog" aria-modal="true"><form id="dlgF"><h3 id="dlgT"></h3><p id="dlgP" class="empty" style="margin:0"></p><input class="f hide" id="dlgI" inputmode="numeric"><textarea class="hide" id="dlgTA" placeholder="Sua anotação sobre este trecho…"></textarea><div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="ghost" id="dlgN">Cancelar</button><button class="btn" id="dlgY">OK</button></div></form></div>
+<style>
+#selbar{position:fixed;z-index:40;left:0;right:0;margin:0 auto;width:max-content;bottom:calc(96px + env(safe-area-inset-bottom));background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px #0004;padding:6px;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
+#selbar .sw{width:40px;height:40px;min-height:40px;border-radius:50%;border:2px solid #0002;flex:none}
+#selbar .sw.on{outline:3px solid var(--ink);outline-offset:1px}
+#selbar .tx{padding:0 10px;min-height:40px;font-size:14px;font-weight:600}
+#selbar .sep{width:1px;height:26px;background:var(--line);margin:0 2px}
+#dlgTA{width:100%;min-height:110px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font-size:16px;resize:vertical}
+.quote{margin:8px 0 0;padding:6px 10px;border-left:5px solid;border-radius:4px;background:color-mix(in srgb,currentColor 4%,transparent);font-style:italic;white-space:pre-wrap;overflow-wrap:anywhere}
+.quote.c-y{border-color:#e5b800;background:#ffe14d33}.quote.c-g{border-color:#3fb950;background:#8ee58e33}.quote.c-b{border-color:#3d8bfd;background:#8cc8ff33}.quote.c-p{border-color:#e05a93;background:#ffa3c833}
+</style>
+<div id="selbar" class="hide" role="toolbar" aria-label="Grifar">
+ <button class="sw c-y" data-c="y" aria-label="Grifar em amarelo"></button><button class="sw c-g" data-c="g" aria-label="Grifar em verde"></button><button class="sw c-b" data-c="b" aria-label="Grifar em azul"></button><button class="sw c-p" data-c="p" aria-label="Grifar em rosa"></button>
+ <span class="sep"></span>
+ <button class="tx" id="sbNote">Anotar</button><button class="tx" id="sbCopy">Copiar</button><button class="tx hide" id="sbDel" style="color:#c2253c">Apagar</button>
+ <button class="ic" id="sbX" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
 <div id="toast" class="hide" role="status"></div>
 
 <script type="importmap">{"imports":{"onnxruntime-web/wasm":"./lib/piper/ort.wasm.min.js"}}</script>
