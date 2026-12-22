@@ -130,7 +130,12 @@ main{padding:26px 16px 60px}
 #reader{position:fixed;inset:0;z-index:20;background:#e9e5e6;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:var(--ink)}
 #reader.t-sepia{background:#e6dbc4}#reader.t-noite{background:#0b0909}
 #reader.t-noite #stage canvas{filter:invert(.9) hue-rotate(180deg)}
-#reader.full #selbar{bottom:calc(10px + env(safe-area-inset-bottom))}
+#reader.full #selbar,#reader.full #penbar{bottom:calc(10px + env(safe-area-inset-bottom))}
+#penBtn[aria-pressed=true]{background:var(--gold);color:#241006;border-color:transparent}
+#reader.pen #stage{touch-action:none;cursor:crosshair}
+#reader.pen .textLayer{cursor:crosshair}
+#reader.pen .textLayer ::selection{background:transparent}
+.hl .pv{opacity:.75}
 #reader.t-sepia #stage canvas{filter:sepia(.45) saturate(1.15) brightness(.96)}
 #reader.full .rbar,#reader.full .bot{display:none}
 .rbar{display:flex;align-items:center;gap:2px;padding:6px 6px;padding-top:max(6px,env(safe-area-inset-top));background:var(--wine);color:#fbeff1}
@@ -179,6 +184,7 @@ main{padding:26px 16px 60px}
  <div class="bot">
   <div id="eta"></div>
   <div class="brow">
+   <button class="ic ghost" id="penBtn" aria-label="Lápis: grifar arrastando o dedo" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M15 4l5 5L9 20H4v-5z"/><path d="M13 6l5 5"/></svg></button>
    <button class="ic ghost" id="prev" aria-label="Página anterior"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
    <input type="range" id="rng" min="1" value="1" aria-label="Ir para página">
    <button id="pg" aria-label="Ir para uma página"></button>
@@ -307,15 +313,15 @@ ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
 #dlg>form{background:var(--card);border-radius:16px;padding:22px;max-width:380px;width:100%}
 #dlg h3{font-size:22px;margin-bottom:8px}
 #dlgI{width:100%;margin-top:8px}
-#toast{position:fixed;z-index:60;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
+#toast{position:fixed;z-index:60;left:50%;bottom:calc(170px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;text-align:center}
 </style>
 <div id="dlg" class="hide" role="dialog" aria-modal="true"><form id="dlgF"><h3 id="dlgT"></h3><p id="dlgP" class="empty" style="margin:0"></p><input class="f hide" id="dlgI" inputmode="numeric"><textarea class="hide" id="dlgTA" placeholder="Sua anotação sobre este trecho…"></textarea><div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="ghost" id="dlgN">Cancelar</button><button class="btn" id="dlgY">OK</button></div></form></div>
 <style>
-#selbar{position:fixed;z-index:40;left:0;right:0;margin:0 auto;width:max-content;bottom:calc(96px + env(safe-area-inset-bottom));background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px #0004;padding:6px;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
-#selbar .sw{width:40px;height:40px;min-height:40px;border-radius:50%;border:2px solid #0002;flex:none}
-#selbar .sw.on{outline:3px solid var(--ink);outline-offset:1px}
-#selbar .tx{padding:0 10px;min-height:40px;font-size:14px;font-weight:600}
-#selbar .sep{width:1px;height:26px;background:var(--line);margin:0 2px}
+#selbar,#penbar{position:fixed;z-index:40;left:0;right:0;margin:0 auto;width:max-content;bottom:calc(96px + env(safe-area-inset-bottom));background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px #0004;padding:6px;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
+#selbar .sw,#penbar .sw{width:40px;height:40px;min-height:40px;border-radius:50%;border:2px solid #0002;flex:none}
+#selbar .sw.on,#penbar .sw.on{outline:3px solid var(--ink);outline-offset:1px}
+#selbar .tx,#penbar .tx{padding:0 10px;min-height:40px;font-size:14px;font-weight:600}
+#selbar .sep,#penbar .sep{width:1px;height:26px;background:var(--line);margin:0 2px}
 #dlgTA{width:100%;min-height:110px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font-size:16px;resize:vertical}
 .quote{margin:8px 0 0;padding:6px 10px;border-left:5px solid;border-radius:4px;background:color-mix(in srgb,currentColor 4%,transparent);font-style:italic;white-space:pre-wrap;overflow-wrap:anywhere}
 .quote.c-y{border-color:#e5b800;background:#ffe14d33}.quote.c-g{border-color:#3fb950;background:#8ee58e33}.quote.c-b{border-color:#3d8bfd;background:#8cc8ff33}.quote.c-p{border-color:#e05a93;background:#ffa3c833}
@@ -325,6 +331,11 @@ ul.list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
  <span class="sep"></span>
  <button class="tx" id="sbNote">Anotar</button><button class="tx" id="sbCopy">Copiar</button><button class="tx hide" id="sbDel" style="color:#c2253c">Apagar</button>
  <button class="ic" id="sbX" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<div id="penbar" class="hide" role="toolbar" aria-label="Lápis">
+ <span class="tx" style="display:grid;place-items:center">Lápis</span>
+ <button class="sw c-y" data-c="y" aria-label="Lápis amarelo"></button><button class="sw c-g" data-c="g" aria-label="Lápis verde"></button><button class="sw c-b" data-c="b" aria-label="Lápis azul"></button><button class="sw c-p" data-c="p" aria-label="Lápis rosa"></button>
+ <span class="sep"></span><button class="tx" id="penOff">Pronto</button>
 </div>
 <div id="toast" class="hide" role="status"></div>
 

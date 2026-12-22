@@ -157,7 +157,7 @@ async function openBook(id,atPage){
 function msg(t){$('rmsg').textContent=t;$('rmsg').classList.toggle('hide',!t)}
 function flush(){if(!R.book)return;clearTimeout(R.saveT);R.saveT=null;persist(R.book);saveStats()}
 function closeReader(fromPop){
- if(!R.book)return;hideBar();stopTTS();flush();wake(false);
+ if(!R.book)return;hideBar();setPen(false);stopTTS();flush();wake(false);
  $('reader').classList.add('hide');$('panel').classList.add('hide');document.body.style.overflow='';R.book=null;R.doc=null;list.innerHTML='';renderLib();
  if(!fromPop&&location.hash==='#ler')history.back();
 }
@@ -293,9 +293,9 @@ document.addEventListener('keydown',e=>{
 /* gestos: deslizar, tocar nas bordas, tocar no meio = tela cheia */
 let tx0=null,ty0=0,tt0=0,swiped=false;
 stage.addEventListener('touchstart',e=>{swiped=false;if(e.touches.length===1){tx0=e.touches[0].clientX;ty0=e.touches[0].clientY;tt0=Date.now()}else tx0=null},{passive:true});
-stage.addEventListener('touchend',e=>{if(hasSel())return;if(tx0===null||P.mode!=='page'||R.zoom>1.01||(window.visualViewport&&visualViewport.scale>1.05))return;const t=e.changedTouches[0],dx=t.clientX-tx0,dy=t.clientY-ty0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){swiped=true;go(R.page+(dx<0?1:-1))}tx0=null});
+stage.addEventListener('touchend',e=>{if(hasSel()||PEN.on)return;if(tx0===null||P.mode!=='page'||R.zoom>1.01||(window.visualViewport&&visualViewport.scale>1.05))return;const t=e.changedTouches[0],dx=t.clientX-tx0,dy=t.clientY-ty0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){swiped=true;go(R.page+(dx<0?1:-1))}tx0=null});
 stage.addEventListener('click',e=>{
- if(swiped||!R.doc||hasSel()||!$('selbar').classList.contains('hide')&&SEL)return;
+ if(PEN.on||swiped||!R.doc||hasSel()||!$('selbar').classList.contains('hide')&&SEL)return;
  const h=hitHL(e);if(h){EDIT=h;SEL=null;showBar();return}
  if(!$('selbar').classList.contains('hide')){hideBar();return}
  const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
@@ -345,7 +345,7 @@ function readSelection(){
  return text&&rects.length?{page:n,rects:mergeRects(rects),text}:null;
 }
 document.addEventListener('selectionchange',()=>{clearTimeout(selT);selT=setTimeout(()=>{
- if(!R.book)return;const sel=readSelection();
+ if(!R.book||PEN.on)return;const sel=readSelection();
  if(sel){SEL=sel;EDIT=null;showBar()}else if(!EDIT&&!document.activeElement.closest?.('#selbar'))hideBar();
 },220)});
 function showBar(){
@@ -383,6 +383,87 @@ function hitHL(e){
  return(R.book.highlights||[]).find(h=>h.page===n&&h.rects.some(r=>x>=r[0]-.005&&x<=r[0]+r[2]+.005&&y>=r[1]-.005&&y<=r[1]+r[3]+.005))||null;
 }
 const hasSel=()=>{const s=getSelection();return s&&!s.isCollapsed};
+
+
+/* ---------- modo lápis: arrastar o dedo sobre o texto para grifar ---------- */
+P.penColor=P.penColor||'y';
+const PEN={on:false,box:null,n:0,start:null,end:null,id:null,x0:0,y0:0,moved:false};
+function caretAt(x,y){
+ if(document.caretPositionFromPoint){const c=document.caretPositionFromPoint(x,y);return c&&c.offsetNode?{node:c.offsetNode,off:c.offset}:null}
+ if(document.caretRangeFromPoint){const r=document.caretRangeFromPoint(x,y);return r?{node:r.startContainer,off:r.startOffset}:null}
+ return null;
+}
+// ponto de texto mais próximo dentro da página (o dedo raramente cai exatamente na letra)
+function textPoint(box,x,y){
+ const c=caretAt(x,y);
+ if(c&&c.node.nodeType===3&&box.contains(c.node)&&c.node.parentElement.closest('.textLayer'))return c;
+ let best=null,bd=1e9;
+ for(const sp of box.querySelectorAll('.textLayer span')){const t=sp.firstChild;if(!t||t.nodeType!==3||!t.data.trim())continue;
+  const r=sp.getBoundingClientRect();const dx=x<r.left?r.left-x:x>r.right?x-r.right:0,dy=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0;const d=dx*dx+dy*dy*4;
+  if(d<bd){bd=d;best={sp,t,r}}}
+ if(!best||bd>40*40)return null;
+ const{t,r}=best;const f=Math.max(0,Math.min(1,(x-r.left)/Math.max(1,r.width)));return{node:t,off:Math.round(f*t.data.length)};
+}
+function penRange(){
+ const a=PEN.start,b=PEN.end||PEN.start;if(!a)return null;const rg=document.createRange();
+ try{rg.setStart(a.node,a.off);rg.setEnd(a.node,a.off);
+  if(rg.comparePoint(b.node,b.off)<0){rg.setStart(b.node,b.off);rg.setEnd(a.node,a.off)}else rg.setEnd(b.node,b.off)}catch{return null}
+ // encaixa em palavras inteiras, como um marca-texto
+ const sn=rg.startContainer,en=rg.endContainer;
+ if(sn.nodeType===3){let o=rg.startOffset;while(o>0&&/\S/.test(sn.data[o-1]))o--;rg.setStart(sn,o)}
+ if(en.nodeType===3){let o=rg.endOffset;while(o<en.data.length&&/\S/.test(en.data[o]))o++;rg.setEnd(en,o)}
+ return rg;
+}
+function rangeInfo(rg,box){
+ const B=box.getBoundingClientRect(),rects=[];
+ for(const r of rg.getClientRects()){if(r.width<1||r.height<1)continue;
+  const x=Math.max(r.left,B.left),y=Math.max(r.top,B.top),x2=Math.min(r.right,B.right),y2=Math.min(r.bottom,B.bottom);if(x2<=x||y2<=y)continue;
+  rects.push([(x-B.left)/B.width,(y-B.top)/B.height,(x2-x)/B.width,(y2-y)/B.height])}
+ // texto com espaço entre os pedaços (cada linha do PDF é um pedaço separado)
+ const parts=[];const w=document.createTreeWalker(rg.commonAncestorContainer.nodeType===3?rg.commonAncestorContainer.parentNode:rg.commonAncestorContainer,NodeFilter.SHOW_TEXT);
+ while(w.nextNode()){const t=w.currentNode;if(!rg.intersectsNode(t))continue;let str=t.data;if(t===rg.endContainer)str=str.slice(0,rg.endOffset);if(t===rg.startContainer)str=str.slice(rg.startOffset);parts.push(str)}
+ return{rects:mergeRects(rects),text:parts.join(' ').replace(/\s+/g,' ').trim()};
+}
+function penPreview(){
+ const hl=PEN.box&&PEN.box.querySelector('.hl');if(!hl)return;hl.querySelectorAll('.pv').forEach(e=>e.remove());
+ const rg=penRange();if(!rg||rg.collapsed)return;const{rects}=rangeInfo(rg,PEN.box);
+ hl.insertAdjacentHTML('beforeend',rects.map(r=>`<i class="pv c-${P.penColor}" style="left:${r[0]*100}%;top:${r[1]*100}%;width:${r[2]*100}%;height:${r[3]*100}%"></i>`).join(''));
+}
+function setPen(on){
+ PEN.on=on;$('reader').classList.toggle('pen',on);$('penBtn').setAttribute('aria-pressed',on);$('penbar').classList.toggle('hide',!on);
+ if(on){clearSel();hideBar();syncPenBar();toast('Lápis ligado: arraste o dedo sobre o texto para grifar.',3000)}
+}
+function syncPenBar(){$('penbar').querySelectorAll('.sw').forEach(b=>b.classList.toggle('on',b.dataset.c===P.penColor))}
+$('penBtn').onclick=()=>setPen(!PEN.on);
+$('penOff').onclick=()=>setPen(false);
+$('penbar').addEventListener('pointerdown',e=>e.preventDefault());
+$('penbar').addEventListener('click',e=>{const c=e.target.closest('[data-c]');if(c){P.penColor=c.dataset.c;savePrefs();syncPenBar()}});
+stage.addEventListener('pointerdown',e=>{
+ if(!PEN.on||!R.book||(e.pointerType==='mouse'&&e.button!==0))return;
+ const box=e.target.closest&&e.target.closest('.pgw');if(!box)return;
+ e.preventDefault();e.stopPropagation();
+ PEN.box=box;PEN.n=box.id==='pw'?R.page:+box.dataset.n;PEN.id=e.pointerId;PEN.x0=e.clientX;PEN.y0=e.clientY;PEN.moved=false;
+ PEN.start=textPoint(box,e.clientX,e.clientY);PEN.end=null;
+ try{stage.setPointerCapture(e.pointerId)}catch{}
+},{capture:true});
+stage.addEventListener('pointermove',e=>{
+ if(!PEN.on||PEN.id!==e.pointerId||!PEN.box)return;e.preventDefault();
+ if(Math.hypot(e.clientX-PEN.x0,e.clientY-PEN.y0)>6)PEN.moved=true;
+ if(!PEN.start){PEN.start=textPoint(PEN.box,e.clientX,e.clientY);return}
+ const p=textPoint(PEN.box,e.clientX,e.clientY);if(p){PEN.end=p;penPreview()}
+},{capture:true});
+function penEnd(e){
+ if(!PEN.on||PEN.id!==e.pointerId)return;PEN.id=null;
+ const box=PEN.box;PEN.box=null;if(!box)return;box.querySelectorAll('.hl .pv').forEach(x=>x.remove());
+ if(!PEN.moved){const h=hitHL(e);if(h){EDIT=h;SEL=null;showBar()}return} // toque simples num grifo: abre opções
+ const rg=penRange();if(!rg||rg.collapsed)return;
+ const{rects,text}=rangeInfo(rg,box);if(!text||!rects.length)return;
+ const b=R.book;b.highlights=b.highlights||[];
+ b.highlights.push({id:uid(),page:PEN.n,rects,text:text.slice(0,2000),color:P.penColor,note:'',at:Date.now()});
+ persist(b);refreshHL(PEN.n);if(!$('panel').classList.contains('hide'))renderPanel();
+}
+stage.addEventListener('pointerup',penEnd,{capture:true});
+stage.addEventListener('pointercancel',e=>{if(PEN.id===e.pointerId){PEN.id=null;if(PEN.box)PEN.box.querySelectorAll('.hl .pv').forEach(x=>x.remove());PEN.box=null}},{capture:true});
 
 /* ---------- texto da página (busca e voz) ---------- */
 async function pageText(n){
