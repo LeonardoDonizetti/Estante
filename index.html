@@ -114,6 +114,11 @@ main{padding:26px 16px 60px}
 #none{color:var(--mut)}
 </style>
 <main class="wrap">
+ <div id="protect" class="hide" role="alert" style="border:2px solid #c2253c;border-radius:16px;padding:14px 16px;margin-bottom:22px;background:color-mix(in srgb,#c2253c 8%,var(--card))">
+  <strong style="display:block;font-size:17px">Seus livros não estão protegidos</strong>
+  <p style="margin:6px 0 10px;font-size:15px">O Android pode apagar os PDFs, notas e grifos quando o aparelho precisa de espaço. Toque abaixo para pedir proteção e faça um backup das notas de vez em quando.</p>
+  <div class="row" style="justify-content:flex-start;margin:0"><button class="btn" id="protBtn">Proteger meus livros</button><button class="ghost" id="protExp">Fazer backup das notas</button></div>
+ </div>
  <div class="head"><h2>Livros</h2><span id="count"></span></div>
  <div id="libctl" class="hide">
   <div class="ctl"><input class="f" id="q" type="search" placeholder="Buscar na estante" aria-label="Buscar na estante">

@@ -119,7 +119,18 @@ async function addFile(f){
  }
 }
 // pede ao navegador para não apagar os livros quando faltar espaço
-async function askPersist(){try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch{}updStorage()}
+async function askPersist(){try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch{}updStorage();checkProtect()}
+async function checkProtect(){
+ let p=true;try{if(navigator.storage&&navigator.storage.persisted)p=await navigator.storage.persisted()}catch{}
+ $('protect').classList.toggle('hide',p||S.books.size===0);return p;
+}
+$('protBtn').onclick=async()=>{
+ let ok=false;try{ok=await navigator.storage.persist()}catch{}
+ if(ok){toast('Pronto! Seus livros estão protegidos.',3500)}
+ else ask('O Android não liberou a proteção','Isso costuma acontecer quando o app foi adicionado como atalho, e não instalado. Abra o site no Chrome, toque em ⋮ → “Instalar app” (não “Adicionar à tela inicial”) e tente de novo. Enquanto isso, faça backup das notas.',{yes:'Entendi'});
+ checkProtect();updStorage();
+};
+$('protExp').onclick=()=>$('exp').click();
 async function updStorage(){
  const el=$('storeInfo');if(!el||!navigator.storage||!navigator.storage.estimate)return;
  try{const e=await navigator.storage.estimate(),p=await navigator.storage.persisted();
